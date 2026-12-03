@@ -220,6 +220,52 @@ func TestMigrationRetainsPublishedInstantAndPostVersion(t *testing.T) {
 	}
 }
 
+func TestFailingMigrationLoopKeepsEarlierPreUpgradeBackup(t *testing.T) {
+	dir, path := oldDatabase(t, 13)
+	folder := filepath.Join(dir, BackupDir)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The copy an earlier upgrade took, from a schema that is not 13.
+	earlier := "burzblog-schema9-20260101T000000.000Z.db"
+	if err := os.WriteFile(filepath.Join(folder, earlier), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE posts SET published_on='broken'"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	var lastErr error
+	for range keepBackups + 3 {
+		s, err := OpenPath(t.Context(), path)
+		if err == nil {
+			s.Close()
+			t.Fatal("expected migration to fail")
+		}
+		lastErr = err
+	}
+	names := backupFiles(t, dir)
+	var hasEarlier bool
+	for _, n := range names {
+		hasEarlier = hasEarlier || n == earlier
+	}
+	if !hasEarlier {
+		t.Errorf("the earlier backup was pruned by a crash loop; backups = %v", names)
+	}
+	if len(names) != keepBackups+1 {
+		t.Errorf("%d backups; want %d (the newest %d plus the earlier one)", len(names), keepBackups+1, keepBackups)
+	}
+	if msg := lastErr.Error(); !strings.Contains(msg, "apply migration 15") ||
+		!strings.Contains(msg, filepath.Join(BackupDir, "burzblog-schema13-")) ||
+		!strings.Contains(msg, "restore") {
+		t.Errorf("error = %q; want it to name the failed migration and the backup to restore", msg)
+	}
+}
+
 func TestLateMigrationFailureKeepsOriginalSchema(t *testing.T) {
 	dir, path := oldDatabase(t, 13)
 	db, err := sql.Open("sqlite", path)
