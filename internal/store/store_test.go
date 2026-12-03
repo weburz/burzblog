@@ -531,6 +531,100 @@ func TestAutosaveFoldsRevisionsWithinASession(t *testing.T) {
 	}
 }
 
+func TestExplicitSaveOfAutosavedContentIsKept(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	clock := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
+	s.SetClock(func() time.Time { return clock })
+	tick := func(d time.Duration) { clock = clock.Add(d) }
+	body := func(text string) func(*post.Post) error {
+		return func(p *post.Post) error { p.Body = text; return nil }
+	}
+	p, err := s.CreatePost(ctx, &post.Post{Slug: "a", Title: "A", Body: "start"}, "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick(time.Minute)
+	if p, err = s.AutosavePost(ctx, "a", p.Version, "ada", body("typed")); err != nil {
+		t.Fatal(err)
+	}
+	// Saving the same content explicitly adds no version, but marks it as one
+	// the writer chose to keep.
+	tick(time.Minute)
+	saved, err := s.UpdatePost(ctx, "a", p.Version, "ada", body("typed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Version != p.Version {
+		t.Fatalf("explicit save of unchanged content raised the version to %d", saved.Version)
+	}
+	for _, text := range []string{"more", "even more"} {
+		tick(time.Minute)
+		if p, err = s.AutosavePost(ctx, "a", saved.Version, "ada", body(text)); err != nil {
+			t.Fatal(err)
+		}
+		saved = p
+	}
+	rev, err := s.Revision(ctx, "a", 2)
+	if err != nil || rev.Post.Body != "typed" {
+		t.Fatalf("explicit save was folded out of History: %+v %v", rev, err)
+	}
+
+	// An explicit save that changes nothing and follows an explicit save
+	// leaves the post alone.
+	tick(time.Minute)
+	again, err := s.UpdatePost(ctx, "a", saved.Version, "ada", body("even more"))
+	if err != nil || again.Version != saved.Version {
+		t.Fatalf("repeat explicit save: %+v %v", again, err)
+	}
+}
+
+func TestAutosaveWindowRunsFromTheLastSave(t *testing.T) {
+	body := func(text string) func(*post.Post) error {
+		return func(p *post.Post) error { p.Body = text; return nil }
+	}
+	for _, tc := range []struct {
+		name     string
+		gap      time.Duration
+		wantKept bool
+	}{
+		{"just inside the window", AutosaveWindow - time.Second, false},
+		{"at the window", AutosaveWindow, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := open(t)
+			ctx := context.Background()
+			clock := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
+			s.SetClock(func() time.Time { return clock })
+			p, err := s.CreatePost(ctx, &post.Post{Slug: "a", Title: "A", Body: "start"}, "ada")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Two autosaves a minute apart; the second leaves version 2 as a
+			// revision.
+			clock = clock.Add(time.Minute)
+			if p, err = s.AutosavePost(ctx, "a", p.Version, "ada", body("one")); err != nil {
+				t.Fatal(err)
+			}
+			clock = clock.Add(time.Minute)
+			if p, err = s.AutosavePost(ctx, "a", p.Version, "ada", body("two")); err != nil {
+				t.Fatal(err)
+			}
+			// The third comes tc.gap after the second. Counted from the last
+			// save it decides whether version 2 is folded; counted from the
+			// first autosave it would be a minute longer.
+			clock = clock.Add(tc.gap)
+			if _, err = s.AutosavePost(ctx, "a", p.Version, "ada", body("three")); err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.Revision(ctx, "a", 2)
+			if kept := err == nil; kept != tc.wantKept {
+				t.Fatalf("revision 2 kept = %v (err %v), want %v", kept, err, tc.wantKept)
+			}
+		})
+	}
+}
+
 func TestListingUsesInstantsAndStandaloneOffset(t *testing.T) {
 	s := open(t)
 	for slug, raw := range map[string]string{"newest": "2026-01-01T23:00:00-05:00", "middle": "2026-01-02T01:00:00.000000001Z", "oldest": "2026-01-02T01:00:00Z"} {

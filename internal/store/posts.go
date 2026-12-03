@@ -537,6 +537,16 @@ func (s *Store) updatePost(ctx context.Context, slug string, version int64, by s
 		return nil, err
 	}
 	if post.SameContent(current, &next) {
+		// Saving content an autosave stored is the writer keeping it: mark it
+		// explicit, without a new version, so later autosaves do not fold it.
+		if !autosave {
+			if _, err := tx.ExecContext(ctx, "UPDATE posts SET autosaved = 0 WHERE id = ? AND autosaved = 1", current.ID); err != nil {
+				return nil, fmt.Errorf("keep explicit save: %w", err)
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, fmt.Errorf("commit update: %w", err)
+			}
+		}
 		return current, nil
 	}
 	if err := post.ValidateDates(&next, s.now()); err != nil {
@@ -888,10 +898,12 @@ type Revision struct {
 // Revisions lists a post's earlier versions, newest first, without bodies but
 // with word counts.
 // foldAutosave removes the revision the previous autosave left, when it is by
-// the same writer and was saved less than AutosaveWindow ago. That revision's
-// content was itself an autosave of the same session; the revision about to
-// be written (the current content) takes its place. A revision from an
-// explicit save, or one older than the window, is kept.
+// the same writer and each save in the run came less than AutosaveWindow after
+// the one before: the window runs from the last save, not from two saves
+// back. That revision's content was itself an autosave of the same session;
+// the revision about to be written (the current content) takes its place. A
+// revision from an explicit save, or from before a pause of the window, is
+// kept.
 func foldAutosave(ctx context.Context, tx *sql.Tx, current *post.Post, now time.Time) error {
 	var saved string
 	err := tx.QueryRowContext(ctx, `SELECT saved_at FROM revisions
@@ -903,7 +915,7 @@ func foldAutosave(ctx context.Context, tx *sql.Tx, current *post.Post, now time.
 	if err != nil {
 		return fmt.Errorf("fold autosave: %w", err)
 	}
-	if now.Sub(parseStamp(saved)) >= AutosaveWindow {
+	if current.UpdatedAt.Sub(parseStamp(saved)) >= AutosaveWindow || now.Sub(current.UpdatedAt) >= AutosaveWindow {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM revisions WHERE post_id = ? AND version = ?",
