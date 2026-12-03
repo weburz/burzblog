@@ -325,7 +325,9 @@ code, so a stolen password alone cannot mint one.</p>
 <p><strong>Browser sessions.</strong> A random 256-bit session id in an <code>HttpOnly</code>,
 <code>SameSite=Strict</code> cookie, <code>Secure</code> and <code>__Host-</code> prefixed over HTTPS. Only its
 SHA-256 digest is stored. Every change also needs the session's CSRF token in a
-header and an <code>Origin</code> header equal to the configured origin; sign-in requires
+header and an <code>Origin</code> header equal to the configured origin (scheme and host
+compared after lowercasing and dropping a default port, never by prefix or
+suffix); sign-in requires
 the origin too, so another site cannot sign a browser into a different account.
 Changing a password (in Settings or with <code>burzblog user passwd</code>) ends every other
 session and revokes the account's write tokens in the same transaction, so a

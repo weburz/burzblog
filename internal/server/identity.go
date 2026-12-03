@@ -147,9 +147,16 @@ func (s *Server) reader(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // sameOrigin requires the Origin header, which browsers send on every
-// non-GET fetch, to match the configured public origin.
+// non-GET fetch, to match the configured public origin once both are
+// normalized the same way (scheme and host case, default port). Nothing looser
+// than equality of scheme and host counts as a match.
 func (s *Server) sameOrigin(r *http.Request) bool {
-	return r.Header.Get("Origin") == s.origin.Scheme+"://"+s.origin.Host
+	header := r.Header.Get("Origin")
+	if strings.HasSuffix(header, "/") {
+		return false // browsers never send one; ParseOrigin would trim it
+	}
+	got, err := ParseOrigin(header)
+	return err == nil && got.Scheme == s.origin.Scheme && got.Host == s.origin.Host
 }
 
 // failOrigin rejects a request from the wrong origin. The configured origin is

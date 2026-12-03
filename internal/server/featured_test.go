@@ -227,6 +227,11 @@ func TestTagLabelsAPI(t *testing.T) {
 		t.Errorf("clearing a cleared label = %d, want 200", resp.StatusCode)
 	}
 
+	// A tag nothing uses and nothing labels is unknown, like for PUT.
+	if resp, out := c.do("DELETE", "/api/tags/never-used/label", nil); resp.StatusCode != 404 || errCode(out) != "not_found" {
+		t.Errorf("clearing the label of an unknown tag = %d %v, want 404 not_found", resp.StatusCode, out)
+	}
+
 	// The panel list shows labels and whether they are custom.
 	c.do("PUT", "/api/tags/go/label", map[string]any{"label": "Golang"})
 	_, list := c.do("GET", "/api/tags", nil)
@@ -338,5 +343,51 @@ func TestTagLabelEditsAreAuditedAndAdminOnly(t *testing.T) {
 		if strings.Contains(e.Target, "The News") {
 			t.Errorf("audit target %q holds the label text", e.Target)
 		}
+	}
+}
+
+func TestClearTagLabelEdgeCases(t *testing.T) {
+	h := newHarness(t, nil)
+	withRoles(t, h)
+	seedPosts(t, h)
+	h.signInAs("ada", false)
+	count := func() int {
+		n := 0
+		for _, e := range h.audit() {
+			if e.Action == "tag.label" {
+				n++
+			}
+		}
+		return n
+	}
+
+	// A tag nothing uses and nothing labels is unknown: 404, no audit row.
+	if status, raw := h.send("DELETE", "/api/tags/never-used/label", "", nil); status != 404 || !strings.Contains(raw, `"code":"not_found"`) {
+		t.Errorf("clear for an unknown tag = %d %s, want 404 not_found", status, raw)
+	}
+	// A tag in use with no label has nothing to clear: 200, no audit row.
+	if status, raw := h.send("DELETE", "/api/tags/news/label", "", nil); status != 200 || !strings.Contains(raw, `"custom":false`) {
+		t.Errorf("clear for an unlabelled tag = %d %s, want 200", status, raw)
+	}
+	if n := count(); n != 0 {
+		t.Errorf("no-op clears were audited %d times", n)
+	}
+
+	// A label kept after its tag left every post can still be cleared.
+	if status, raw := h.send("PUT", "/api/tags/news/label", `{"label":"The News"}`, nil); status != 200 {
+		t.Fatalf("label = %d %s", status, raw)
+	}
+	_, got := h.do("GET", "/api/posts/pub", nil)
+	if resp, out := h.do("PUT", "/api/posts/pub", map[string]any{"version": got["version"], "title": "pub", "tags": []string{}}); resp.StatusCode != 200 {
+		t.Fatalf("untag = %d %v", resp.StatusCode, out)
+	}
+	if status, raw := h.send("DELETE", "/api/tags/news/label", "", nil); status != 200 {
+		t.Errorf("clear for a kept label of an unused tag = %d %s, want 200", status, raw)
+	}
+	if n := count(); n != 2 {
+		t.Errorf("audit rows = %d, want set and clear", n)
+	}
+	if labels, _ := h.store.TagLabels(context.Background()); len(labels) != 0 {
+		t.Errorf("labels after clear = %v", labels)
 	}
 }

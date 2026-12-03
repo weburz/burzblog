@@ -418,7 +418,7 @@ names the field). Lengths are in characters, except <code>body</code> and <code>
 </tr>
 <tr>
 <td><code>PUT /api/posts/{slug}</code></td>
-<td><code>{version, slug, title, description, body, coverUrl, coverAlt, extra, tags, author, seoTitle, seoDescription, canonicalUrl, featured, publishedOn, updatedOn}</code>; <code>version</code> must be current, a new <code>slug</code> renames. Like the other fields, a missing <code>tags</code> or <code>author</code> saves as empty</td>
+<td><code>{version, slug, title, description, body, coverUrl, coverAlt, extra, tags, author, seoTitle, seoDescription, canonicalUrl, featured, publishedOn, updatedOn}</code>; <code>version</code> must be current, a new <code>slug</code> renames. Like the other fields, a missing <code>tags</code> or <code>author</code> saves as empty, and so does a missing <code>publishedOn</code> or <code>updatedOn</code>: <code>PUT</code> replaces the post, so leaving <code>publishedOn</code> out clears it. A published post gets one again (the previous date is kept, else now), but a draft that was published before loses its first publish date; send the date you read back to keep it. The panel always sends it</td>
 </tr>
 <tr>
 <td><code>GET /api/tags</code></td>
@@ -430,7 +430,7 @@ names the field). Lengths are in characters, except <code>body</code> and <code>
 </tr>
 <tr>
 <td><code>DELETE /api/tags/{tag}/label</code></td>
-<td>admins only (403 <code>role</code>): removes the label so the derived one shows again → <code>{tag, label, custom: false}</code>; succeeds when the tag had no label</td>
+<td>admins only (403 <code>role</code>): removes the label so the derived one shows again → <code>{tag, label, custom: false}</code>; the tag must be normalized (422 <code>validation</code>) and either used by some post or still carry a stored label, otherwise 404 <code>not_found</code>, like <code>PUT</code>. A tag in use that has no label succeeds as a no-op: no audit entry and no rebuild</td>
 </tr>
 <tr>
 <td><code>POST /api/posts/{slug}/publish</code></td>
@@ -621,7 +621,7 @@ every word starts with a capital letter, so <code>constitutional-law</code> is
 <p>A label is trimmed, one line, 1 to 60 characters, any Unicode text, without
 control characters (422 <code>validation</code> otherwise). The label is kept by tag, not
 by post: removing a tag from every post leaves its label stored, and it shows
-again if the tag returns. Changing or clearing a label is recorded in the
+again if the tag returns. Changing or clearing a label (clearing one that is not there changes nothing and is not recorded) is recorded in the
 <a href="security.html">audit log</a> as <code>tag.label</code>, and triggers a website rebuild when a
 deploy hook is set. Labels never rename a tag: <code>tags</code> on posts and <code>?tag=</code> stay
 slugs.</p>

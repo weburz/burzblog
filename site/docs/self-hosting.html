@@ -104,8 +104,11 @@ sudo systemctl edit burzblog
 <pre><code class="language-ini">[Service]
 Environment=BURZBLOG_ORIGIN=https://blog.example.com
 </code></pre>
-<p>The origin must match the address in the browser exactly (scheme, host and
-port). Browser requests from anywhere else are refused.</p>
+<p>The origin must match the address in the browser (scheme, host and port).
+Capital letters in the host and a default port (<code>:443</code> for <code>https</code>, <code>:80</code> for
+<code>http</code>) do not matter: <code>https://Blog.Example.com:443</code> is the same origin as
+<code>https://blog.example.com</code>. A path, query or login in the origin is refused at
+startup. Browser requests from anywhere else are refused.</p>
 <p>To rebuild your website after publishing, put the deploy hook URL in a private
 file, because it is a secret:</p>
 <pre><code class="language-sh">sudo install -d -m 0755 /etc/burzblog
