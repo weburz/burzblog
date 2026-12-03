@@ -1,7 +1,9 @@
 package post
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,15 +25,18 @@ func TestValidateSlug(t *testing.T) {
 }
 
 func TestSlugify(t *testing.T) {
-	cases := map[string]string{
-		"Hello, World!":           "hello-world",
-		"  Go 1.27 -- what's new": "go-1-27-what-s-new",
-		"!!!":                     "",
-		"Ünïcode only":            "n-code-only",
+	// The panel's Vitest suite (web/tests/unit/slug.test.ts) runs the same table.
+	raw, err := os.ReadFile("testdata/slugs.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for in, want := range cases {
-		if got := Slugify(in); got != want {
-			t.Errorf("Slugify(%q) = %q, want %q", in, got, want)
+	var cases []struct{ Title, Slug string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if got := Slugify(c.Title); got != c.Slug {
+			t.Errorf("Slugify(%q) = %q, want %q", c.Title, got, c.Slug)
 		}
 	}
 	if got := Slugify(strings.Repeat("word ", 100)); len(got) > MaxSlug || strings.HasSuffix(got, "-") {
