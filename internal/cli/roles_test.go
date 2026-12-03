@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -118,5 +120,53 @@ func TestAuditCommand(t *testing.T) {
 	}
 	if _, _, code := e.run("", "audit", "--limit", "0"); code != ExitUsage {
 		t.Errorf("limit 0 exit = %d", code)
+	}
+}
+
+func TestHostCommandsRefuseMissingDatabase(t *testing.T) {
+	e := newEnv(t)
+	missing := filepath.Join(t.TempDir(), "nothing-here")
+	e.vars["BURZBLOG_DATA"] = missing
+	empty := t.TempDir()
+	for _, args := range [][]string{
+		{"user", "list"}, {"user", "passwd", "ada"}, {"user", "role", "ada", "admin"},
+		{"audit"}, {"audit", "--data", empty},
+	} {
+		_, errOut, code := e.run("correct horse battery\n", args...)
+		if code == 0 || !strings.Contains(errOut, "no BurzBlog database") || !strings.Contains(errOut, "--data") {
+			t.Errorf("%v: %d %q", args, code, errOut)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("a command created %s: %v", missing, err)
+	}
+	if entries, _ := os.ReadDir(empty); len(entries) != 0 {
+		t.Errorf("a command wrote into an empty directory: %v", entries)
+	}
+	if _, errOut, _ := e.run("", "audit"); !strings.Contains(errOut, missing) {
+		t.Errorf("the error does not name the path tried: %q", errOut)
+	}
+}
+
+func TestUserAddOnlyCreatesWhereToldTo(t *testing.T) {
+	e := newEnv(t)
+	work := t.TempDir()
+	t.Chdir(work)
+	delete(e.vars, "BURZBLOG_DATA")
+	if _, errOut, code := e.run("correct horse battery\n", "user", "add", "ada"); code == 0 || !strings.Contains(errOut, "no BurzBlog database in burzblog-data") || !strings.Contains(errOut, "--data") {
+		t.Errorf("default directory: %d %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(work, "burzblog-data")); !os.IsNotExist(err) {
+		t.Errorf("user add created ./burzblog-data: %v", err)
+	}
+	fresh := filepath.Join(work, "fresh")
+	e.must("correct horse battery\n", "user", "add", "ada", "--data", fresh)
+	if _, err := os.Stat(filepath.Join(fresh, store.FileName)); err != nil {
+		t.Errorf("user add --data did not create the database: %v", err)
+	}
+	e.vars["BURZBLOG_DATA"] = filepath.Join(work, "fromenv")
+	e.must("correct horse battery\n", "user", "add", "ada")
+	if _, err := os.Stat(filepath.Join(work, "fromenv", store.FileName)); err != nil {
+		t.Errorf("user add with BURZBLOG_DATA did not create the database: %v", err)
 	}
 }

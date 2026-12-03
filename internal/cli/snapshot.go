@@ -130,7 +130,8 @@ restored, by anyone.`,
 		Use:   "create [file | folder | - | s3://bucket/prefix]",
 		Short: "Write a snapshot of the whole blog, safely while it runs",
 		Long: `Writes a snapshot of the blog to a file. A target ending in .gz or .enc is
-the file to write. An explicit .enc filename requires a passphrase.
+the file to write. An encrypted snapshot must end in .enc, and a .enc filename
+requires a passphrase. Verify and restore read the file's header, not its name.
 Anything else is a folder, made when missing; given one, or
 nothing (the snapshots folder in the data directory), it names the file
 burzblog-snapshot-<UTC time>.tar.gz, with .enc added when encrypted; - writes
@@ -207,8 +208,12 @@ systemd timer, then copy the file off the server.`,
 					path, inFolder = filepath.Join(target, snapshot.Name(now, encrypted)), true
 				} else {
 					path = target
-					if strings.HasSuffix(strings.ToLower(path), ".enc") && !encrypted {
+					hasEnc := strings.HasSuffix(strings.ToLower(path), ".enc")
+					if hasEnc && !encrypted {
 						return usagef("a .enc snapshot requires a passphrase: use --encrypt, --passphrase-file, or BURZBLOG_SNAPSHOT_PASSPHRASE")
+					}
+					if encrypted && !hasEnc {
+						return usagef("an encrypted snapshot must be named .enc (for example %s.enc), so its name says what it holds; or give a folder to get a default name", path)
 					}
 				}
 				if _, err := os.Stat(path); err == nil {
