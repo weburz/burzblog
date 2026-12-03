@@ -186,6 +186,33 @@ else
   bad "install over existing binary leaves no temp files"; cat "$work/out"; ls -A "$work/bin"
 fi
 
+# The replace message reflects the installed version: upgrade, downgrade,
+# reinstall, and a generic one when it cannot be read.
+replace_case() {
+  name=$1 existing=$2 target=$3 want=$4
+  rm -rf "${work:?}/bin"
+  mkdir -p "$work/bin"
+  printf '%s\n' "$existing" >"$work/bin/burzblog"
+  chmod "${5:-755}" "$work/bin/burzblog"
+  if env PATH="$fakebin:$PATH" BURZBLOG_BASE_URL="$base" BURZBLOG_INSTALL_DIR="$work/bin" BURZBLOG_VERSION="$target" \
+    sh "$installer" >"$work/out" 2>&1 && grep -qF "$want" "$work/out"; then
+    pass "$name"
+  else
+    bad "$name"; cat "$work/out"
+  fi
+}
+fake_version() { printf '#!/bin/sh\necho "burzblog version %s"' "$1"; }
+replace_case "older install is upgraded" "$(fake_version v1.0.0)" v2.0.0 "Upgrading BurzBlog v1.0.0 to v2.0.0"
+replace_case "newer install is reported as a downgrade" "$(fake_version v3.1.0)" v2.0.0 "Replacing BurzBlog v3.1.0 with older v2.0.0"
+replace_case "prerelease is older than its release" "$(fake_version v2.0.0-rc.1)" v2.0.0 "Upgrading BurzBlog v2.0.0-rc.1 to v2.0.0"
+replace_case "same version, different checksum is a reinstall" "$(fake_version v2.0.0+local)" v2.0.0 "Reinstalling BurzBlog v2.0.0"
+replace_case "binary without a version is generic" "$(printf '#!/bin/sh\nexit 1')" v2.0.0 "Replacing the existing"
+replace_case "dev build is generic" "$(fake_version dev)" v2.0.0 "Replacing the existing"
+replace_case "non-executable file is generic and not run" "$(fake_version v1.0.0)" v2.0.0 "Replacing the existing" 644
+if command -v timeout >/dev/null 2>&1; then
+  replace_case "hanging binary is bounded" "$(printf '#!/bin/sh\nsleep 30')" v2.0.0 "Replacing the existing"
+fi
+
 # The same release can be installed twice. Restore its executable bit if lost.
 repeat_install() {
   env PATH="$fakebin:$PATH" BURZBLOG_BASE_URL="$base" BURZBLOG_INSTALL_DIR="$work/bin" BURZBLOG_VERSION=v2.0.0 \
