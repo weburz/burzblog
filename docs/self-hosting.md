@@ -502,7 +502,8 @@ build, so check that the deploy hook is set (Settings shows its last request).
 database, queue or cache.
 
 **Does it show my blog to readers?** No. It is where posts are written; your
-website downloads them and serves them. The only public route is `/media/{name}`
+website downloads them and serves them. Apart from sign-in, setup and the
+health check, the only route that answers without a sign-in is `/media/{name}`
 for uploaded files.
 
 **Where is my content?** In the data directory: `burzblog.db` and `media/`.

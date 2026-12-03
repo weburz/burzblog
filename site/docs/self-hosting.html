@@ -568,7 +568,8 @@ build, so check that the deploy hook is set (Settings shows its last request).</
 <p><strong>What does BurzBlog need?</strong> One binary and one SQLite file. No separate
 database, queue or cache.</p>
 <p><strong>Does it show my blog to readers?</strong> No. It is where posts are written; your
-website downloads them and serves them. The only public route is <code>/media/{name}</code>
+website downloads them and serves them. Apart from sign-in, setup and the
+health check, the only route that answers without a sign-in is <code>/media/{name}</code>
 for uploaded files.</p>
 <p><strong>Where is my content?</strong> In the data directory: <code>burzblog.db</code> and <code>media/</code>.
 See <a href="#backups">Backups</a>.</p>
