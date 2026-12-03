@@ -6,6 +6,38 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-03
+
+### Fixed
+
+- The editor keeps a writer's text safe when browser changes are recovered:
+  writing waits until they are brought back or discarded. Using the other
+  writer's version after a conflict asks first, and Compare lists changed
+  settings as well as the body.
+- An explicit save stays in History even when an autosave already stored the
+  same text, and autosaves fold only while each follows the last within the
+  window.
+- Large backups and exports finish on slow links: the server and the CLI no
+  longer cut them off after a fixed time. A post renamed or unpublished while
+  an export runs is neither repeated nor skipped.
+- A failed deploy hook is retried three times over about eight minutes, and
+  Settings shows the result once it is known. One failing scheduled post no
+  longer delays the others.
+- A failed restore removes the backups folder it created. The Go tests run on
+  native Windows for every pull request.
+- The installer names the installed and new versions when it upgrades,
+  reinstalls or replaces with an older release.
+- The guides match the product, with new troubleshooting, FAQ and uninstall
+  sections. The container guide explains first-run setup and the restart loop.
+
+### Security
+
+- The container image is published with an SBOM and maximum-mode build
+  provenance.
+- Web build tooling is pinned to fixed releases of cross-spawn, ws, node-forge,
+  tar, glob and minimatch. None of these ship in the binary.
+- Go dependencies: golang.org/x/net 0.63.0 and modernc.org/sqlite 1.63.0.
+
 ## [2.3.1] - 2026-11-24
 
 ### Fixed
