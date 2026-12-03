@@ -603,6 +603,16 @@ func (s *Store) checkSchema(ctx context.Context) error {
 	return err
 }
 
+// migrationError names the pre-upgrade copy to restore from. The failed
+// upgrade was rolled back, so the database itself is unchanged.
+func migrationError(n int, backup string, err error) error {
+	if backup == "" {
+		return fmt.Errorf("apply migration %d: %w", n, err)
+	}
+	return fmt.Errorf("apply migration %d: %w\n"+
+		"The database was not changed. A copy from before the upgrade is at %s; to restore it, see the self-hosting guide", n, err, backup)
+}
+
 func (s *Store) migrate(ctx context.Context) error {
 	version, err := readSchema(ctx, s.db)
 	if err != nil {
@@ -626,18 +636,19 @@ func (s *Store) migrate(ctx context.Context) error {
 	if version == len(migrations) {
 		return nil
 	}
+	var backup string
 	if version > 0 {
-		if err := s.backupBeforeMigrating(ctx, version); err != nil {
+		if backup, err = s.backupBeforeMigrating(ctx, version); err != nil {
 			return err
 		}
 	}
 	for i := version; i < len(migrations); i++ {
 		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
-			return fmt.Errorf("apply migration %d: %w", i+1, err)
+			return migrationError(i+1, backup, err)
 		}
 		if step := migrationSteps[i+1]; step != nil {
 			if err := step(ctx, tx); err != nil {
-				return fmt.Errorf("apply migration %d: %w", i+1, err)
+				return migrationError(i+1, backup, err)
 			}
 		}
 	}
