@@ -73,6 +73,9 @@
               <li><a href="#settings">Settings</a></li>
               <li><a href="#backups">Backups</a></li>
               <li><a href="#upgrades">Upgrades</a></li>
+              <li><a href="#troubleshooting">Troubleshooting</a></li>
+              <li><a href="#faq">FAQ</a></li>
+              <li><a href="#uninstall">Uninstall</a></li>
             </ul>
           </nav>
 <p>BurzBlog is one binary and one SQLite file. These steps run it under systemd on
@@ -226,6 +229,21 @@ address to download posts.</p>
 <td><code>--tag-path</code></td>
 <td><code>BURZBLOG_TAG_PATH</code></td>
 <td>none (no tag pages in the sitemap)</td>
+</tr>
+<tr>
+<td><code>--snapshot-every</code></td>
+<td><code>BURZBLOG_SNAPSHOT_EVERY</code></td>
+<td>off (see <a href="#automatic-snapshots">automatic snapshots</a>)</td>
+</tr>
+<tr>
+<td><code>--snapshot-to</code></td>
+<td><code>BURZBLOG_SNAPSHOT_TO</code></td>
+<td><code>&lt;data&gt;/snapshots</code></td>
+</tr>
+<tr>
+<td><code>--snapshot-keep</code></td>
+<td><code>BURZBLOG_SNAPSHOT_KEEP</code></td>
+<td>14 (<code>0</code> keeps all)</td>
 </tr>
 </tbody>
 </table>
@@ -504,6 +522,87 @@ burzblog rewrite-origin https://old.example.org https://blog.example.org --data 
 changed post gets a revision. Existing revisions retain their original text.
 Rebuild the website and update clients and build jobs that use the old server
 address. Run the command again if a concurrent edit caused a version conflict.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>Start with the service log: <code>journalctl -u burzblog -n 50</code> (or <code>docker compose logs burzblog</code>). <code>curl http://127.0.0.1:8080/healthz</code> answers <code>{&quot;status&quot;: &quot;ok&quot;}</code>
+while the server and its database work, and 503 <code>unavailable</code> when the database
+does not answer.</p>
+<p><strong>&quot;This request did not come from the BurzBlog page.&quot;</strong> Every change made from
+the browser, sign-in and first-run setup included, must carry an <code>Origin</code>
+header equal to <code>BURZBLOG_ORIGIN</code> (scheme, host and port, nothing else). The
+message names the address the server expects. It appears when:</p>
+<ul>
+<li>you opened BurzBlog under another address: <code>localhost</code> instead of
+<code>127.0.0.1</code>, <code>http</code> instead of <code>https</code>, an IP address instead of the domain, or
+a port that is not in the origin;</li>
+<li><code>BURZBLOG_ORIGIN</code> is wrong or still the default (<code>http://127.0.0.1:8080</code>)
+after you put a domain in front;</li>
+<li>a proxy or tunnel removes or rewrites the <code>Origin</code> header;</li>
+<li>a script sends the session cookie without an <code>Origin</code>. Scripts should use a
+token (<code>Authorization: Bearer ...</code>), which needs no <code>Origin</code>.</li>
+</ul>
+<p>Open the address from the message, or set <code>BURZBLOG_ORIGIN</code> to the address you
+open and restart the service. A different message, &quot;Your session token is out
+of date. Reload the page and try again.&quot;, means the page's CSRF token no longer
+matches the session: reload the page.</p>
+<p><strong>No setup link in the log.</strong> The link is printed only while the server has no
+accounts, and expires after 60 minutes. Restart the service for a new one, or
+create the account with <code>burzblog user add</code>.</p>
+<p><strong>&quot;Too many failed attempts. Wait 15 minutes.&quot;</strong> Sign-in is limited to ten
+attempts per account per 15 minutes; see the <a href="api.html#authentication">API</a>. 503
+<code>busy</code> means many sign-ins or previews arrived at once: try again in a few
+seconds.</p>
+<p><strong>The server does not start.</strong> The message says why. The usual causes are a data
+directory the service account cannot write (set its owner, or
+<code>BURZBLOG_UID</code>/<code>BURZBLOG_GID</code> in Compose), another process already using the
+data directory or the port, an origin that is not an address people can open
+(<code>0.0.0.0</code>), and a setting that is not valid, which the message names.</p>
+<p><strong>Your website's build cannot download posts.</strong> 401 <code>authentication</code> means the
+token is missing, wrong or revoked. 403 <code>scope</code> means the call is not one a build
+token may make; 403 <code>role</code> means the token belongs to an author, so create it
+with an admin account. 409 <code>site_url_missing</code> on a feed means <code>BURZBLOG_SITE_URL</code>
+is not set. See <a href="publishing.html">publishing</a>.</p>
+<p><strong>Posts do not appear on the website.</strong> Only published posts are exported; a
+scheduled post is still a draft. The site shows new posts after its next
+build, so check that the deploy hook is set (Settings shows its last request).</p>
+<h2 id="faq">FAQ</h2>
+<p><strong>What does BurzBlog need?</strong> One binary and one SQLite file. No separate
+database, queue or cache.</p>
+<p><strong>Does it show my blog to readers?</strong> No. It is where posts are written; your
+website downloads them and serves them. The only public route is <code>/media/{name}</code>
+for uploaded files.</p>
+<p><strong>Where is my content?</strong> In the data directory: <code>burzblog.db</code> and <code>media/</code>.
+See <a href="#backups">Backups</a>.</p>
+<p><strong>I forgot my password.</strong> On the host: <code>burzblog user passwd &lt;name&gt; --data /var/lib/burzblog</code>. If the account has two-factor sign-in and the authenticator
+and recovery codes are lost, run <code>burzblog user 2fa-reset &lt;name&gt;</code> first.</p>
+<p><strong>Does it send anything to anyone?</strong> No. Update checks are off unless you set
+<code>--check-updates</code>, and the deploy hook, the snapshot heartbeat and snapshot
+storage are only used when you set them.</p>
+<p><strong>Can several people write?</strong> Yes: each has an account, as an <code>admin</code> or an
+<code>author</code>. See <a href="security.html">security</a> for what each can do.</p>
+<h2 id="uninstall">Uninstall</h2>
+<p>Take a snapshot first if you may want the posts back (see
+<a href="#backups">Backups</a>); removing the data directory deletes them for good.</p>
+<p>On a systemd host:</p>
+<pre><code class="language-sh">sudo systemctl disable --now burzblog
+sudo rm /etc/systemd/system/burzblog.service
+sudo rm -r /etc/systemd/system/burzblog.service.d   # the override from systemctl edit
+sudo systemctl daemon-reload
+sudo rm /usr/local/bin/burzblog
+sudo rm -r /etc/burzblog                            # deploy hook, snapshot passphrase
+sudo rm -r /var/lib/burzblog                        # all posts, accounts and uploads
+sudo userdel burzblog
+</code></pre>
+<p>Remove the reverse proxy configuration and the DNS record for the blog
+separately. Revoke any build tokens, and delete the deploy hook in your hosting
+account, since they no longer have a server to talk to.</p>
+<p>With Docker Compose:</p>
+<pre><code class="language-sh">docker compose down                 # stops and removes the container
+docker rmi ghcr.io/weburz/burzblog:&lt;version&gt;
+rm -r data                          # all posts, accounts and uploads (a named volume: docker compose down -v)
+</code></pre>
+<p>On a computer that used the terminal client, <code>burzblog logout</code> revokes its
+token and deletes <code>~/.config/burzblog/config.json</code>; then delete the <code>burzblog</code>
+binary.</p>
 
           <p class="doc-source"><a href="https://github.com/weburz/burzblog/blob/main/docs/self-hosting.md">Edit this page on GitHub</a></p>
         </article>

@@ -135,14 +135,73 @@ limited to 16 KiB (413 <code>too_large</code>).</p>
 specific cause when there is one.</p>
 <pre><code class="language-json">{ &quot;error&quot;: { &quot;code&quot;: &quot;validation&quot;, &quot;message&quot;: &quot;Fix the highlighted field, then save again.&quot;, &quot;detail&quot;: &quot;title must not be empty.&quot; } }
 </code></pre>
-<p>Codes include <code>bad_request</code> (400: invalid JSON, an unknown <code>status</code>, a missing
-<code>?version=</code>, or a post action or revision restore without <code>version</code>), <code>authentication</code> (401), <code>credentials</code> (401), <code>code</code>,
-<code>challenge</code> and <code>second_factor_required</code> (401: a wrong two-factor code, a missing
-or expired sign-in challenge, a token request without its code), <code>rate_limited</code>
-(429), <code>origin</code>/<code>csrf</code>/<code>scope</code>/<code>role</code>/<code>setup_token</code> (403), <code>not_found</code> (404), <code>validation</code> and
-<code>preview_limit</code> (422), <code>busy</code> (503), <code>slug_taken</code>, <code>conflict</code>, <code>state</code>, <code>setup_done</code> and
-<code>deploy_unconfigured</code> and <code>in_use</code> (409), <code>version_required</code> (428), <code>too_large</code>
-(413), <code>content_type</code> and <code>unsupported_type</code> (415) and <code>media_disabled</code> (501).</p>
+<p>Codes, with the status each comes with:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Codes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td><code>bad_request</code> (invalid JSON, an unknown <code>status</code>, a missing <code>?version=</code>, or a post action or revision restore without <code>version</code>); <code>validation</code> (a name or password <code>burzblog user add</code> would refuse in <code>POST /api/setup</code>, a token request, or a new password that is too weak); <code>credentials</code> (the current password is wrong in <code>POST /api/account/password</code> and <code>POST /api/account/2fa/start</code>); <code>code</code> (a wrong code in <code>POST /api/account/2fa/confirm</code>)</td>
+</tr>
+<tr>
+<td>401</td>
+<td><code>authentication</code> (no or unknown credential); <code>credentials</code> (a wrong username or password at sign-in); <code>code</code>, <code>challenge</code> and <code>second_factor_required</code> (a wrong two-factor code, a missing or expired sign-in challenge, a token request without its code)</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>origin</code>, <code>csrf</code>, <code>scope</code>, <code>role</code>, <code>setup_token</code></td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>not_found</code></td>
+</tr>
+<tr>
+<td>405</td>
+<td><code>method_not_allowed</code> (a known path with an unsupported method; carries <code>Allow</code>)</td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>slug_taken</code>, <code>conflict</code>, <code>state</code>, <code>in_use</code>, <code>setup_done</code>, <code>deploy_unconfigured</code>, <code>site_url_missing</code>, <code>two_factor_on</code>, <code>two_factor_off</code></td>
+</tr>
+<tr>
+<td>413</td>
+<td><code>too_large</code></td>
+</tr>
+<tr>
+<td>415</td>
+<td><code>content_type</code>, <code>unsupported_type</code></td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>validation</code> (a field of a post, tag label, media record or query is not acceptable), <code>preview_limit</code></td>
+</tr>
+<tr>
+<td>428</td>
+<td><code>version_required</code></td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>rate_limited</code></td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>internal</code> (the server failed and logged why; the change may not be saved)</td>
+</tr>
+<tr>
+<td>501</td>
+<td><code>media_disabled</code></td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>busy</code> (with <code>Retry-After: 5</code>), <code>unavailable</code> (<code>GET /healthz</code> when the database does not answer)</td>
+</tr>
+</tbody>
+</table>
 <p><code>detail</code> of a 400 for a request body is plain English: it names the field and
 what it must be (<code>The field &quot;version&quot; must be a whole number.</code>), and for an
 unknown field keeps that field's name. It never quotes Go type names or raw
@@ -220,7 +279,7 @@ versions: <code>{ &quot;error&quot;: {...}, &quot;current&quot;: { ...post } }</
 </tr>
 <tr>
 <td><code>GET /api/settings</code></td>
-<td>admins only. <code>{username, origin, version, deploy, site}</code>; <code>site</code> is <code>{configured, feeds}</code> plus, when a site URL is set, <code>{url, title, description, language, postPath, tagPath}</code> (<code>feeds</code> lists the feed and sitemap routes, empty when not configured)</td>
+<td>admins only. <code>{username, origin, version, deploy, site, snapshot, schedule}</code>; <code>site</code> is <code>{configured, feeds}</code> plus, when a site URL is set, <code>{url, title, description, language, postPath, tagPath}</code> (<code>feeds</code> lists the feed and sitemap routes, empty when not configured); <code>snapshot</code> is <code>{at, file}</code> for the newest <code>snapshot.create</code> in the audit log, or <code>null</code> when there is none; <code>schedule</code> is <code>null</code> unless automatic snapshots are on (see <a href="self-hosting.html#automatic-snapshots">self-hosting</a>), then <code>{everySeconds, to, keep, encrypted, heartbeat, nextAt, running}</code> plus <code>lastError</code>, <code>lastErrorAt</code> and <code>warning</code> when they apply</td>
 </tr>
 <tr>
 <td><code>GET /api/updates</code></td>
@@ -228,11 +287,11 @@ versions: <code>{ &quot;error&quot;: {...}, &quot;current&quot;: { ...post } }</
 </tr>
 <tr>
 <td><code>POST /api/deploy</code></td>
-<td>admins only. Request a website rebuild now; 409 <code>deploy_unconfigured</code> when no deploy hook is set</td>
+<td>admins only. Request a website rebuild now: 202 Accepted with the deploy status, because the hook is called in the background; 409 <code>deploy_unconfigured</code> when no deploy hook is set</td>
 </tr>
 <tr>
 <td><code>GET /api/audit</code></td>
-<td>admins only. <code>?limit=</code> (1 to 500, default 100) and <code>?offset=</code> page the audit log, newest first: <code>{items: [{id, at, actorId?, actor, tokenId?, action, target, remote}], total}</code>. <code>actor</code> is an account name, or <code>host</code> or <code>scheduler</code>; <code>actorId</code> and <code>tokenId</code> are left out when there is none. Actions: <code>login.success</code>, <code>login.failure</code>, <code>account.create</code>, <code>role.change</code>, <code>password.change</code>, <code>2fa.enable</code>, <code>2fa.disable</code>, <code>2fa.recovery</code>, <code>token.create</code>, <code>token.revoke</code>, <code>post.publish</code>, <code>post.unpublish</code>, <code>post.archive</code>, <code>post.restore</code>, <code>post.schedule</code>, <code>post.unschedule</code>, <code>post.duplicate</code>, <code>post.delete</code>, <code>redirect.delete</code>, <code>deploy</code>, <code>backup.download</code>. There is no route to change or remove an entry</td>
+<td>admins only. <code>?limit=</code> (1 to 500, default 100) and <code>?offset=</code> page the audit log, newest first: <code>{items: [{id, at, actorId?, actor, tokenId?, action, target, remote}], total}</code>. <code>actor</code> is an account name, or <code>host</code> or <code>scheduler</code>; <code>actorId</code> and <code>tokenId</code> are left out when there is none. Actions: <code>login.success</code>, <code>login.failure</code>, <code>account.create</code>, <code>role.change</code>, <code>password.change</code>, <code>2fa.enable</code>, <code>2fa.disable</code>, <code>2fa.recovery</code>, <code>token.create</code>, <code>token.revoke</code>, <code>post.publish</code>, <code>post.unpublish</code>, <code>post.archive</code>, <code>post.restore</code>, <code>post.schedule</code>, <code>post.unschedule</code>, <code>post.duplicate</code>, <code>post.update</code>, <code>post.delete</code>, <code>redirect.delete</code>, <code>tag.label</code>, <code>media.upload</code>, <code>media.update</code>, <code>media.delete</code>, <code>deploy</code>, <code>backup.download</code>, <code>snapshot.create</code>, <code>snapshot.restore</code> and <code>snapshot.fail</code>. Changes made with the <code>burzblog</code> command on the host (accounts, roles, passwords, two-factor resets, <code>post.update</code> from <code>burzblog rewrite-origin</code>, snapshots) are recorded with <code>actor</code> <code>host</code>; snapshots the server makes on its own schedule use <code>scheduler</code>. There is no route to change or remove an entry</td>
 </tr>
 </tbody>
 </table>
@@ -285,6 +344,58 @@ the time a draft publishes itself (UTC, RFC 3339), or <code>null</code>; see
 </tbody>
 </table>
 <p>Single-line fields reject control characters, tabs included, like <code>title</code>.</p>
+<p>Limits of a post, checked on every save, import and push (a 422 <code>validation</code>
+names the field). Lengths are in characters, except <code>body</code> and <code>extra</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>slug</code></td>
+<td>120 characters</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>300 characters</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>2000 characters</td>
+</tr>
+<tr>
+<td><code>coverUrl</code>, <code>canonicalUrl</code></td>
+<td>2048 characters</td>
+</tr>
+<tr>
+<td><code>coverAlt</code></td>
+<td>500 characters</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>2 MiB</td>
+</tr>
+<tr>
+<td><code>extra</code></td>
+<td>64 KiB</td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>20 tags of 40 characters each</td>
+</tr>
+<tr>
+<td><code>author</code></td>
+<td>100 characters</td>
+</tr>
+<tr>
+<td><code>seoTitle</code>, <code>seoDescription</code></td>
+<td>120 and 320 characters</td>
+</tr>
+</tbody>
+</table>
 <table>
 <thead>
 <tr>
@@ -377,6 +488,8 @@ raises it like any save, but consecutive autosaves by the same account
 within 30 minutes of each other share one revision: each replaces the one
 the previous autosave left. A save without the flag always keeps its own
 revision, and is never folded. The browser panel autosaves drafts.</p>
+<p>A save that changes nothing returns the post unchanged, without a new version.
+Every change keeps the previous content as a revision.</p>
 <p>Each revision in the list carries <code>version</code>, <code>savedAt</code>, <code>savedBy</code> and a state:
 <code>slug</code>, <code>title</code>, <code>status</code>, <code>words</code> (the body's word count) and the digests
 <code>descriptionDigest</code>, <code>coverDigest</code> and <code>settingsDigest</code> (extra, dates, tags,
@@ -392,8 +505,8 @@ What you type is read as plain words: every word must appear and the last one
 matches as a prefix, so <code>gol</code> finds <code>golang</code>. Quotes, <code>*</code>, <code>-</code>, <code>OR</code>, <code>NEAR</code>,
 <code>title:</code> and the like are not search syntax; punctuation separates words and
 <code>OR</code> is just a word. At most 16 words count. A <code>q</code> without any word filters
-nothing. Without <code>sort</code>, results come best match first (title matches weigh
-most, then description, tags, slug, author and body); with <code>sort</code> the sort wins.
+nothing. Without <code>sort</code>, results come best match first (a title match weighs
+most, then tags, description, slug, author and body); with <code>sort</code> the sort wins.
 <code>total</code> and paging work as without <code>q</code>. In the content API each item of a
 search also has <code>snippet</code>, up to about 24 words of the Markdown body near the
 match, as plain text (Markdown syntax included, never HTML): escape it before
@@ -418,8 +531,6 @@ headings;</li>
 At most two previews render at once; one that waits more than 5 seconds for a
 slot gets a 503 <code>busy</code> with <code>Retry-After: 5</code>, and the panel retries on the next
 edit.</p>
-<p>A save that changes nothing returns the post unchanged, without a new version.
-Every change keeps the previous content as a revision.</p>
 <h3 id="scheduled-publishing">Scheduled publishing</h3>
 <p><code>at</code> is an RFC 3339 time. It must be in the future and at most two years away,
 and only drafts can be scheduled; anything else is a 422. The post stays a
@@ -530,7 +641,7 @@ is featured); other keys under <code>seo</code> stay in <code>extra</code>.</p>
 <tbody>
 <tr>
 <td><code>GET /api/posts/{slug}/markdown</code></td>
-<td><code>text/markdown</code>, with <code>ETag: &quot;&lt;version&gt;&quot;</code></td>
+<td><code>text/markdown</code>, with <code>ETag: &quot;&lt;version&gt;&quot;</code> and <code>X-BurzBlog-Status</code> (<code>draft</code>, <code>published</code> or <code>archived</code>), so a client knows the status without parsing the frontmatter</td>
 </tr>
 <tr>
 <td><code>PUT /api/posts/{slug}/markdown</code></td>
@@ -538,11 +649,11 @@ is featured); other keys under <code>seo</code> stay in <code>extra</code>.</p>
 </tr>
 <tr>
 <td><code>GET /api/export.tar.gz</code></td>
-<td>every published post as <code>&lt;slug&gt;.md</code> in a gzipped tar, then <code>feed.xml</code>, <code>feed.atom</code>, <code>feed.json</code> and <code>sitemap.xml</code> when a <a href="#feeds-and-sitemap">site URL</a> is set; admins only (403 <code>role</code>, also for an author's token); export tokens allowed</td>
+<td>every published post as <code>&lt;slug&gt;.md</code> in a gzipped tar, then <code>feed.xml</code>, <code>feed.atom</code>, <code>feed.json</code> and <code>sitemap.xml</code> when a <a href="#feeds-and-sitemap">site URL</a> is set; admins only (403 <code>role</code>, also for an author's token); export tokens allowed. <code>X-BurzBlog-Posts</code> holds the number of published posts</td>
 </tr>
 <tr>
 <td><code>GET /api/backup.tar.gz</code></td>
-<td>every post, drafts and archived included, as <code>&lt;status&gt;/&lt;slug&gt;.md</code>, a <code>README.txt</code>, and every uploaded file as <code>media/&lt;name&gt;</code>, in a gzipped tar; admins only (403 <code>role</code>); session or write token, not export tokens</td>
+<td>every post, drafts and archived included, as <code>&lt;status&gt;/&lt;slug&gt;.md</code>, a <code>README.txt</code>, and every uploaded file as <code>media/&lt;name&gt;</code>, in a gzipped tar; admins only (403 <code>role</code>); session or write token, not export tokens. <code>X-BurzBlog-Posts</code> holds the number of posts it contains</td>
 </tr>
 </tbody>
 </table>

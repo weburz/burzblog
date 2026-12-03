@@ -134,6 +134,9 @@ address to download posts.
 | `--site-language` | `BURZBLOG_SITE_LANGUAGE` | `en` |
 | `--post-path` | `BURZBLOG_POST_PATH` | `/blog/{slug}` |
 | `--tag-path` | `BURZBLOG_TAG_PATH` | none (no tag pages in the sitemap) |
+| `--snapshot-every` | `BURZBLOG_SNAPSHOT_EVERY` | off (see [automatic snapshots](#automatic-snapshots)) |
+| `--snapshot-to` | `BURZBLOG_SNAPSHOT_TO` | `<data>/snapshots` |
+| `--snapshot-keep` | `BURZBLOG_SNAPSHOT_KEEP` | 14 (`0` keeps all) |
 
 Prefer the environment for the deploy hook so it does not show up in process
 listings.
@@ -441,3 +444,111 @@ This updates matching upload URLs in drafts, published posts and archives. Each
 changed post gets a revision. Existing revisions retain their original text.
 Rebuild the website and update clients and build jobs that use the old server
 address. Run the command again if a concurrent edit caused a version conflict.
+
+## Troubleshooting
+
+Start with the service log: `journalctl -u burzblog -n 50` (or `docker compose
+logs burzblog`). `curl http://127.0.0.1:8080/healthz` answers `{"status": "ok"}`
+while the server and its database work, and 503 `unavailable` when the database
+does not answer.
+
+**"This request did not come from the BurzBlog page."** Every change made from
+the browser, sign-in and first-run setup included, must carry an `Origin`
+header equal to `BURZBLOG_ORIGIN` (scheme, host and port, nothing else). The
+message names the address the server expects. It appears when:
+
+- you opened BurzBlog under another address: `localhost` instead of
+  `127.0.0.1`, `http` instead of `https`, an IP address instead of the domain, or
+  a port that is not in the origin;
+- `BURZBLOG_ORIGIN` is wrong or still the default (`http://127.0.0.1:8080`)
+  after you put a domain in front;
+- a proxy or tunnel removes or rewrites the `Origin` header;
+- a script sends the session cookie without an `Origin`. Scripts should use a
+  token (`Authorization: Bearer ...`), which needs no `Origin`.
+
+Open the address from the message, or set `BURZBLOG_ORIGIN` to the address you
+open and restart the service. A different message, "Your session token is out
+of date. Reload the page and try again.", means the page's CSRF token no longer
+matches the session: reload the page.
+
+**No setup link in the log.** The link is printed only while the server has no
+accounts, and expires after 60 minutes. Restart the service for a new one, or
+create the account with `burzblog user add`.
+
+**"Too many failed attempts. Wait 15 minutes."** Sign-in is limited to ten
+attempts per account per 15 minutes; see the [API](api.md#authentication). 503
+`busy` means many sign-ins or previews arrived at once: try again in a few
+seconds.
+
+**The server does not start.** The message says why. The usual causes are a data
+directory the service account cannot write (set its owner, or
+`BURZBLOG_UID`/`BURZBLOG_GID` in Compose), another process already using the
+data directory or the port, an origin that is not an address people can open
+(`0.0.0.0`), and a setting that is not valid, which the message names.
+
+**Your website's build cannot download posts.** 401 `authentication` means the
+token is missing, wrong or revoked. 403 `scope` means the call is not one a build
+token may make; 403 `role` means the token belongs to an author, so create it
+with an admin account. 409 `site_url_missing` on a feed means `BURZBLOG_SITE_URL`
+is not set. See [publishing](publishing.md).
+
+**Posts do not appear on the website.** Only published posts are exported; a
+scheduled post is still a draft. The site shows new posts after its next
+build, so check that the deploy hook is set (Settings shows its last request).
+
+## FAQ
+
+**What does BurzBlog need?** One binary and one SQLite file. No separate
+database, queue or cache.
+
+**Does it show my blog to readers?** No. It is where posts are written; your
+website downloads them and serves them. The only public route is `/media/{name}`
+for uploaded files.
+
+**Where is my content?** In the data directory: `burzblog.db` and `media/`.
+See [Backups](#backups).
+
+**I forgot my password.** On the host: `burzblog user passwd <name> --data
+/var/lib/burzblog`. If the account has two-factor sign-in and the authenticator
+and recovery codes are lost, run `burzblog user 2fa-reset <name>` first.
+
+**Does it send anything to anyone?** No. Update checks are off unless you set
+`--check-updates`, and the deploy hook, the snapshot heartbeat and snapshot
+storage are only used when you set them.
+
+**Can several people write?** Yes: each has an account, as an `admin` or an
+`author`. See [security](security.md) for what each can do.
+
+## Uninstall
+
+Take a snapshot first if you may want the posts back (see
+[Backups](#backups)); removing the data directory deletes them for good.
+
+On a systemd host:
+
+```sh
+sudo systemctl disable --now burzblog
+sudo rm /etc/systemd/system/burzblog.service
+sudo rm -r /etc/systemd/system/burzblog.service.d   # the override from systemctl edit
+sudo systemctl daemon-reload
+sudo rm /usr/local/bin/burzblog
+sudo rm -r /etc/burzblog                            # deploy hook, snapshot passphrase
+sudo rm -r /var/lib/burzblog                        # all posts, accounts and uploads
+sudo userdel burzblog
+```
+
+Remove the reverse proxy configuration and the DNS record for the blog
+separately. Revoke any build tokens, and delete the deploy hook in your hosting
+account, since they no longer have a server to talk to.
+
+With Docker Compose:
+
+```sh
+docker compose down                 # stops and removes the container
+docker rmi ghcr.io/weburz/burzblog:<version>
+rm -r data                          # all posts, accounts and uploads (a named volume: docker compose down -v)
+```
+
+On a computer that used the terminal client, `burzblog logout` revokes its
+token and deletes `~/.config/burzblog/config.json`; then delete the `burzblog`
+binary.

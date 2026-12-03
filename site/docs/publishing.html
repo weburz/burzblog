@@ -69,10 +69,11 @@
             <ul>
               <li><a href="#1-create-a-build-token">1. Create a build token</a></li>
               <li><a href="#2-download-posts-in-the-build">2. Download posts in the build</a></li>
+              <li><a href="#3-rebuild-on-publish">3. Rebuild on publish</a></li>
               <li><a href="#the-file-format">The file format</a></li>
               <li><a href="#example-nuxt-content-on-vercel">Example: Nuxt Content on Vercel</a></li>
+              <li><a href="#example-astro">Example: Astro</a></li>
               <li><a href="#redirecting-renamed-posts">Redirecting renamed posts</a></li>
-              <li><a href="#3-rebuild-on-publish">3. Rebuild on publish</a></li>
               <li><a href="#feeds-and-sitemap">Feeds and sitemap</a></li>
               <li><a href="#previews-and-images">Previews and images</a></li>
             </ul>
@@ -110,6 +111,25 @@ unpublished post only if its local copy still matches the recorded checksum.
 On the first export after upgrading from 2.3.0 or earlier, review stale files
 from the old export directory yourself. BurzBlog can only track posts it has
 exported since the upgrade.</p>
+<h2 id="3-rebuild-on-publish">3. Rebuild on publish</h2>
+<p>Create a deploy hook in your host (Vercel: <strong>Project → Settings → Git → Deploy
+Hooks</strong>) and give BurzBlog its URL through <code>BURZBLOG_DEPLOY_HOOK</code>. See
+<a href="self-hosting.html#2-install-the-service">self-hosting</a>.</p>
+<p>BurzBlog then POSTs to the hook a few seconds after published content changes:
+publishing, unpublishing, archiving a published post, or saving changes to a
+published post. Several saves in a row cause one rebuild. <strong>Settings → Your
+website</strong> shows the last request and has <strong>Rebuild now</strong>.</p>
+<p>The hook URL is treated as a secret: it is never shown in the panel or the API,
+and failures are reported without it.</p>
+<h3 id="scheduled-posts">Scheduled posts</h3>
+<p>A draft can be scheduled to publish itself later (<strong>Publish → Schedule…</strong> in
+the panel, or <code>burzblog schedule</code>). A scheduled post is still a draft: it is
+not in the export, and <strong>your website does not show it until its next build</strong>.
+When the time comes BurzBlog publishes the post and calls the deploy hook like
+a manual publish, so with a hook configured the site rebuilds a few seconds
+later. Without a hook, the post appears at your next build. Scheduling itself
+does not trigger a rebuild. If BurzBlog was stopped at the scheduled time, the
+post publishes when it starts again.</p>
 <h2 id="the-file-format">The file format</h2>
 <pre><code class="language-markdown">---
 title: &quot;Web Authentication Methods Explained: Pros, Cons, and Best Practices&quot;
@@ -145,16 +165,15 @@ it.</li>
 absolute address on the BurzBlog origin (<code>https://blog.example.com/media/&lt;name&gt;</code>),
 so the website loads it from there; the export carries no image files. Images
 inserted in the body are absolute addresses the same way. Keep the BurzBlog
-origin reachable, or copy the files from a backup's <code>media/</code> folder to your
-own hosting and rewrite the addresses.</li>
+origin reachable, or <a href="#copying-images-to-your-own-hosting">copy the images to your own hosting</a>.</li>
 <li><code>featured: true</code> marks a post a site should lead with; it is written only
 for featured posts, and a file without it is not featured. It must be <code>true</code>
 or <code>false</code>. Posts that kept <code>featured</code> as extra frontmatter have it moved into
 this field when the database is upgraded, and files you import or push with it
 are read the same way. Sites list featured posts with
 <code>GET /api/content/posts?featured=true</code>.</li>
-<li><code>tags</code> (a YAML list), <code>author</code>, <code>seo</code> and <code>canonical</code> are present only when
-set. Tags are lowercase words joined by hyphens, in the author's order; they
+<li><code>description</code>, <code>tags</code> (a YAML list), <code>author</code>, <code>seo</code> and <code>canonical</code> are
+present only when set. Tags are lowercase words joined by hyphens, in the author's order; they
 hold categories too (the content API also returns a display label for each,
 see <a href="api.html#tag-labels">tag labels</a>). <code>seo</code> has <code>title</code> and <code>description</code>, and any other keys
 the author added under <code>seo</code> (<code>robots</code>, ...) are written back inside it.
@@ -188,10 +207,49 @@ const source = process.env.NODE_ENV === &quot;test&quot; ? undefined : { include
 }
 </code></pre>
 <p>Set <code>BURZBLOG_SERVER</code> and <code>BURZBLOG_TOKEN</code> in the Vercel project settings, and
-add <code>content/blogs/</code> to <code>.gitignore</code>. The schema (<code>title</code>, <code>description</code>,
-<code>status</code>, <code>timestamps</code>, <code>coverImage</code>, <code>sitemap</code>) already matches what BurzBlog
-exports; add <code>tags: z.array(z.string()).default([])</code>, <code>author</code>, <code>canonical</code> and
-<code>seo: z.object({ title, description })</code> if your site uses them.</p>
+add <code>content/blogs/</code> to <code>.gitignore</code>. Your content schema must accept the keys
+BurzBlog writes: <code>title</code> and <code>status</code> always, and <code>timestamps</code> (<code>publishedOn</code>
+and, when set, <code>updatedOn</code>), <code>description</code>, <code>coverImage</code>, <code>tags</code>, <code>author</code>,
+<code>featured</code>, <code>canonical</code>, <code>seo</code> and your own extra keys when they are set. Make
+every other key optional, for example <code>tags: z.array(z.string()).default([])</code>,
+<code>author: z.string().optional()</code> and <code>seo: z.object({ title, description })</code>.</p>
+<h2 id="example-astro">Example: Astro</h2>
+<p>Any site that can call an HTTP API at build time works the same way. This Astro
+page fetches every published post from the <a href="api.html#content-api">content API</a> and
+renders each one with the sanitized HTML BurzBlog makes of its body:</p>
+<pre><code class="language-astro">---
+// src/pages/blog/[slug].astro
+const server = import.meta.env.BURZBLOG_SERVER;
+const headers = { Authorization: `Bearer ${import.meta.env.BURZBLOG_TOKEN}` };
+
+const get = async (path: string) =&gt; {
+  const res = await fetch(`${server}/api/content/${path}`, { headers });
+  if (!res.ok) throw new Error(`BurzBlog answered ${res.status} for ${path}`);
+  return res.json();
+};
+
+export const getStaticPaths = async () =&gt; {
+  const { items } = await get(&quot;posts?limit=500&quot;);
+  return Promise.all(
+    items.map(async (post) =&gt; {
+      const { html } = await get(`posts/${post.slug}/html`);
+      return { params: { slug: post.slug }, props: { post, html } };
+    }),
+  );
+};
+
+const { post, html } = Astro.props;
+---
+
+&lt;h1&gt;{post.title}&lt;/h1&gt;
+&lt;Fragment set:html={html} /&gt;
+</code></pre>
+<p>Set <code>BURZBLOG_SERVER</code> and <code>BURZBLOG_TOKEN</code> (a build token) in your host's
+environment. <code>limit</code> goes up to 500; a larger blog pages through <code>offset</code>. The
+list items carry <code>slug</code>, <code>title</code>, <code>description</code>, <code>tags</code>, <code>publishedOn</code> and the
+other fields listed in the API, without the body. The <code>html</code> is already
+sanitized, so <code>set:html</code> is safe for it. Text such as <code>description</code> is plain
+text: put it in the page as text, not as HTML.</p>
 <h2 id="redirecting-renamed-posts">Redirecting renamed posts</h2>
 <p>When you change a published post's slug, BurzBlog remembers the old one.
 <code>redirects.json</code> in the export (and <code>GET /api/content/redirects</code>) lists them:</p>
@@ -238,25 +296,6 @@ export default defineEventHandler(async (event) =&gt; {
 <p>If you export into <code>content/blogs</code>, keep <code>redirects.json</code> out of Nuxt Content's
 <code>include</code> pattern (the example above only matches <code>*.md</code>). Remove a redirect in
 the panel, under the post's slug in its settings, when you no longer want it.</p>
-<h2 id="3-rebuild-on-publish">3. Rebuild on publish</h2>
-<p>Create a deploy hook in your host (Vercel: <strong>Project → Settings → Git → Deploy
-Hooks</strong>) and give BurzBlog its URL through <code>BURZBLOG_DEPLOY_HOOK</code>. See
-<a href="self-hosting.html#2-install-the-service">self-hosting</a>.</p>
-<p>BurzBlog then POSTs to the hook a few seconds after published content changes:
-publishing, unpublishing, archiving a published post, or saving changes to a
-published post. Several saves in a row cause one rebuild. <strong>Settings → Your
-website</strong> shows the last request and has <strong>Rebuild now</strong>.</p>
-<p>The hook URL is treated as a secret: it is never shown in the panel or the API,
-and failures are reported without it.</p>
-<h3 id="scheduled-posts">Scheduled posts</h3>
-<p>A draft can be scheduled to publish itself later (<strong>Publish → Schedule…</strong> in
-the panel, or <code>burzblog schedule</code>). A scheduled post is still a draft: it is
-not in the export, and <strong>your website does not show it until its next build</strong>.
-When the time comes BurzBlog publishes the post and calls the deploy hook like
-a manual publish, so with a hook configured the site rebuilds a few seconds
-later. Without a hook, the post appears at your next build. Scheduling itself
-does not trigger a rebuild. If BurzBlog was stopped at the scheduled time, the
-post publishes when it starts again.</p>
 <h2 id="feeds-and-sitemap">Feeds and sitemap</h2>
 <p>BurzBlog makes an RSS feed, an Atom feed, a JSON Feed and a sitemap for your
 website to publish. Readers never contact BurzBlog, so the site copies the files
@@ -294,6 +333,48 @@ from a feed reader. <strong>Settings → Your website</strong> shows whether the
 generators' safe defaults, and loads images from their <code>https://</code> URLs. Your
 site's own renderer (for example Nuxt Content with MDC components) decides the
 final look; components the preview does not know appear as plain text there.</p>
+<h3 id="showing-a-draft-to-someone">Showing a draft to someone</h3>
+<p>A draft is visible only to signed-in accounts. It is not in the export or the
+content API (both answer 404 for it), and BurzBlog has no private preview link.
+To let someone read a draft you can:</p>
+<ul>
+<li>create an account for them with <code>burzblog user add &lt;name&gt; --data /var/lib/burzblog</code>. They sign in and read the draft in the panel. An account
+is an <code>admin</code> or an <code>author</code>, and an author can edit and publish any post, so
+give one only to someone you trust to do that. BurzBlog cannot delete an
+account; when the review is done, <code>burzblog user passwd &lt;name&gt;</code> to a password
+only you know ends their browser and terminal logins;</li>
+<li>send them the Markdown: <code>burzblog pull &lt;slug&gt;</code> writes <code>&lt;slug&gt;.md</code>, the text
+with its frontmatter, which any Markdown viewer shows;</li>
+<li>publish, or schedule, the post.</li>
+</ul>
+<h3 id="copying-images-to-your-own-hosting">Copying images to your own hosting</h3>
+<p>Uploads live on the BurzBlog server and are linked by absolute address. To
+serve them from your own site instead:</p>
+<ol>
+<li>
+<p>Get the files. <code>burzblog backup backup-dir</code> (or <strong>Settings → Backup →
+Download all posts</strong>) puts every upload in <code>media/</code>; a <a href="self-hosting.html#full-snapshots">snapshot</a>
+holds them too.</p>
+</li>
+<li>
+<p>Copy them to your site's static folder, for example <code>public/images/</code>. The
+file names are a hash of the content plus the extension, so they never clash.</p>
+</li>
+<li>
+<p>In the build, after downloading the posts, point the addresses at your copy.
+The posts hold full addresses, in the body and in <code>coverImage.url</code>:</p>
+<pre><code class="language-sh">sed -i 's#https://blog.example.com/media/#/images/#g' content/blogs/*.md
+</code></pre>
+</li>
+<li>
+<p>Do this on every build, because each export brings back the original
+addresses, and copy new uploads before you publish a post that uses them.</p>
+</li>
+</ol>
+<p>Feeds carry the same addresses; fetch them after step 3 or rewrite them the same
+way. Until you finish, keep the BurzBlog origin reachable. If BurzBlog itself
+moves to a new address, use <code>burzblog rewrite-origin</code> instead (see
+<a href="self-hosting.html#moving-the-blog-to-a-new-domain">self-hosting</a>).</p>
 <h3 id="links-images-and-feed-addresses">Links, images and feed addresses</h3>
 <p>Published HTML preserves normal navigation for relative links, fragments and
 links to the configured website origin. External web links keep the renderer’s
