@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,15 +108,36 @@ func New(cfg Config, s *store.Store, a *auth.Service) (*Server, error) {
 	return srv, nil
 }
 
-// ParseOrigin validates a public origin like https://blog.example.com.
+// ParseOrigin validates a public origin like https://blog.example.com and
+// normalizes it: the scheme and host are lowercased, the default port (443 for
+// https, 80 for http) and any trailing slash are dropped. A path, query,
+// fragment or userinfo is refused.
 func ParseOrigin(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
-		return nil, fmt.Errorf("origin must look like https://blog.example.com, got %q", raw)
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Contains(raw, "#") || u.User != nil {
+		return nil, fmt.Errorf("origin must look like https://blog.example.com, with no path, query or login, got %q", raw)
 	}
-	u.Path = ""
-	return u, nil
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if strings.HasSuffix(u.Host, ":") {
+		return nil, fmt.Errorf("origin must look like https://blog.example.com, with a port number after any colon, got %q", raw)
+	}
+	if port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("origin must look like https://blog.example.com, with a port from 1 to 65535, got %q", raw)
+		}
+	}
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return &url.URL{Scheme: u.Scheme, Host: host}, nil
 }
 
 // Close waits for the scheduler to stop (its context must be cancelled), then

@@ -41,8 +41,11 @@ In the override, set the public address people will open:
 Environment=BURZBLOG_ORIGIN=https://blog.example.com
 ```
 
-The origin must match the address in the browser exactly (scheme, host and
-port). Browser requests from anywhere else are refused.
+The origin must match the address in the browser (scheme, host and port).
+Capital letters in the host and a default port (`:443` for `https`, `:80` for
+`http`) do not matter: `https://Blog.Example.com:443` is the same origin as
+`https://blog.example.com`. A path, query or login in the origin is refused at
+startup. Browser requests from anywhere else are refused.
 
 To rebuild your website after publishing, put the deploy hook URL in a private
 file, because it is a secret:
