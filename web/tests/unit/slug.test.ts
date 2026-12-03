@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import slugCases from "../../../internal/post/testdata/slugs.json";
 import {
   matchesTitle,
   slugify,
@@ -44,6 +45,13 @@ describe("slugify", () => {
     expect(slugify(input)).toBe(slug);
     expect(slug === "" || slugPattern.test(slug)).toBe(true);
   });
+  // The Go suite (internal/post/post_test.go) runs the same table.
+  it.each(slugCases.map((c) => [c.title, c.slug]))(
+    "shared case %j → %j",
+    (title, slug) => {
+      expect(slugify(title as string)).toBe(slug);
+    },
+  );
   it("keeps one trailing hyphen while typing", () => {
     expect(slugify("my--", true)).toBe("my-");
     expect(slugify("my--")).toBe("my");

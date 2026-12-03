@@ -165,12 +165,16 @@ func ValidateSlug(slug string) error {
 	return nil
 }
 
-// Slugify turns a title into a slug suggestion. The result may be empty.
+// Slugify turns a title into a slug suggestion. Accents are folded to their
+// base letter (Café becomes cafe), as the panel does; letters with no Latin
+// form are dropped. The result may be empty.
 func Slugify(title string) string {
 	var b strings.Builder
 	hyphen := false
-	for _, r := range strings.ToLower(title) {
+	for _, r := range strings.ToLower(norm.NFKD.String(title)) {
 		switch {
+		case r >= 0x300 && r <= 0x36f:
+			// A combining accent joins the letter before it.
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			b.WriteRune(r)
 			hyphen = false
