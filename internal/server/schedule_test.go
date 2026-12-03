@@ -370,3 +370,27 @@ func TestSchedulerPublishesImportedDraft(t *testing.T) {
 		t.Fatalf("published dates: %+v, %v", got, err)
 	}
 }
+
+// A failed publish must not change when the scheduler looks again: the other
+// posts keep their times, with a floor so a failing post cannot spin the loop.
+func TestSchedulerWaitHonoursTheNextDueTime(t *testing.T) {
+	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
+	in := func(d time.Duration) *time.Time {
+		at := now.Add(d)
+		return &at
+	}
+	for name, tc := range map[string]struct {
+		next *time.Time
+		want time.Duration
+	}{
+		"nothing scheduled":   {nil, schedulerTick},
+		"due soon":            {in(20 * time.Second), 20 * time.Second},
+		"due far off":         {in(time.Hour), schedulerTick},
+		"already overdue":     {in(-time.Minute), time.Second},
+		"due within a second": {in(100 * time.Millisecond), time.Second},
+	} {
+		if got := schedulerWait(now, tc.next); got != tc.want {
+			t.Errorf("%s: wait = %v, want %v", name, got, tc.want)
+		}
+	}
+}
