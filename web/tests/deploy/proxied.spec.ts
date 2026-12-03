@@ -83,6 +83,10 @@ test("normal workflows through the HTTPS proxy keep cookies, CSRF and CSP intact
   await expect(conflict).toBeVisible();
   await expect(body).toHaveValue("# Proxied\n\nMy browser edit.\n");
   await conflict.getByRole("button", { name: "Use theirs" }).click();
+  await page
+    .getByRole("dialog", { name: "Use their version?" })
+    .getByRole("button", { name: "Use theirs" })
+    .click();
   await expect(body).toHaveValue("# Proxied\n\nRewritten from the terminal.\n");
   await expect(conflict).toHaveCount(0);
 
