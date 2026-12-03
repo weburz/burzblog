@@ -493,8 +493,8 @@ get no copy. The newest five of these files are kept, plus the newest one for
 each <code>&lt;N&gt;</code>, so a restart loop on a failing migration cannot push out the copy
 from before an earlier upgrade; older ones are deleted and nothing else in
 <code>backups/</code> is touched. If a migration fails, the whole upgrade is rolled back,
-the database is left as it was, and the error names the copy to restore from. The folder is <code>0700</code> and the
-files <code>0600</code>. <code>burzblog backup</code> and <strong>Settings → Backup</strong> do not include it;
+the database is left as it was, and the error names the copy to restore from.
+The folder is <code>0700</code> and the files <code>0600</code>. <code>burzblog backup</code> and <strong>Settings → Backup</strong> do not include it;
 if you back up the data directory itself, it is included.</p>
 <p>An older binary refuses to open a database written by a newer one, rather than
 damaging it. To go back to the older version after an upgrade:</p>
