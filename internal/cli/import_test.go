@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -187,22 +189,27 @@ func TestImportDryRun(t *testing.T) {
 func TestImportFailures(t *testing.T) {
 	e := newEnv(t)
 	e.signedIn()
-	dir := writeFiles(t, map[string]string{
-		"good.md":         importDraft,
-		"no-title.md":     "---\ndescription: x\n---\n",
-		"Bad Name.md":     importDraft,
-		"bad-yaml.md":     "---\ntitle: [unclosed\n---\n",
-		"control-\x1b.md": importDraft,
-	})
+	files := map[string]string{
+		"good.md":     importDraft,
+		"no-title.md": "---\ndescription: x\n---\n",
+		"Bad Name.md": importDraft,
+		"bad-yaml.md": "---\ntitle: [unclosed\n---\n",
+	}
+	// A control character cannot be part of a file name on Windows.
+	if runtime.GOOS != "windows" {
+		files["control-\x1b.md"] = importDraft
+	}
+	dir := writeFiles(t, files)
+	failed, total := len(files)-1, len(files)
 
 	out, errOut, code := e.run("", "import", dir)
 	if code != ExitValidation {
 		t.Errorf("exit = %d, want %d", code, ExitValidation)
 	}
-	if !strings.Contains(out, "1 created, 0 updated, 0 unchanged, 0 skipped, 4 failed") {
+	if !strings.Contains(out, fmt.Sprintf("1 created, 0 updated, 0 unchanged, 0 skipped, %d failed", failed)) {
 		t.Errorf("output = %q", out)
 	}
-	if strings.Contains(errOut, "\x1b") || !strings.Contains(errOut, "Bad Name.md") || !strings.Contains(errOut, "4 of 5 files") {
+	if strings.Contains(errOut, "\x1b") || !strings.Contains(errOut, "Bad Name.md") || !strings.Contains(errOut, fmt.Sprintf("%d of %d files", failed, total)) {
 		t.Errorf("stderr = %q", errOut)
 	}
 	e.getPost("good")
@@ -225,7 +232,7 @@ func TestImportFailures(t *testing.T) {
 
 	out, errOut, code = e.run("", "import", dir, "--json")
 	doc := decode(t, out)
-	if code != ExitValidation || doc["failed"] != float64(4) || !strings.Contains(errOut, `"validation"`) {
+	if code != ExitValidation || doc["failed"] != float64(failed) || !strings.Contains(errOut, `"validation"`) {
 		t.Errorf("json: exit %d, %v, stderr %q", code, doc, errOut)
 	}
 	var codes int
@@ -234,7 +241,7 @@ func TestImportFailures(t *testing.T) {
 			codes++
 		}
 	}
-	if codes != 4 {
+	if codes != failed {
 		t.Errorf("failed files carry %d validation codes: %v", codes, doc["files"])
 	}
 
