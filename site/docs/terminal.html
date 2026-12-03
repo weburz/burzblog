@@ -357,6 +357,13 @@ when every failure was invalid content, <code>1</code> otherwise.</li>
 <code>action</code> is <code>created</code>, <code>updated</code>, <code>unchanged</code>, <code>skipped</code> or <code>failed</code>; <code>error</code>
 is <code>{&quot;code&quot;,&quot;message&quot;}</code> and only present on failures.</li>
 </ul>
+<h3 id="from-wordpress-ghost-or-another-system">From WordPress, Ghost or another system</h3>
+<p>BurzBlog has no importer for WordPress, Ghost, Substack or Medium, and does not
+read their export files. <code>burzblog import</code> reads Markdown files with
+frontmatter only. Convert the posts to <code>&lt;slug&gt;.md</code> files first with a tool for
+your old system (many static site generators have one), give each a <code>title</code>
+and, if you want it live, <code>status: published</code>, then run <code>burzblog import &lt;folder&gt; --dry-run</code> to see what would happen and <code>burzblog import &lt;folder&gt;</code>.
+Images stay at their old addresses until you upload them and edit the links.</p>
 <h2 id="backing-up-your-posts">Backing up your posts</h2>
 <pre><code class="language-sh">burzblog backup                        # ./burzblog-backup-&lt;date&gt;/
 burzblog backup ~/backups/blog

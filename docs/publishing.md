@@ -46,6 +46,31 @@ On the first export after upgrading from 2.3.0 or earlier, review stale files
 from the old export directory yourself. BurzBlog can only track posts it has
 exported since the upgrade.
 
+## 3. Rebuild on publish
+
+Create a deploy hook in your host (Vercel: **Project → Settings → Git → Deploy
+Hooks**) and give BurzBlog its URL through `BURZBLOG_DEPLOY_HOOK`. See
+[self-hosting](self-hosting.md#2-install-the-service).
+
+BurzBlog then POSTs to the hook a few seconds after published content changes:
+publishing, unpublishing, archiving a published post, or saving changes to a
+published post. Several saves in a row cause one rebuild. **Settings → Your
+website** shows the last request and has **Rebuild now**.
+
+The hook URL is treated as a secret: it is never shown in the panel or the API,
+and failures are reported without it.
+
+### Scheduled posts
+
+A draft can be scheduled to publish itself later (**Publish → Schedule…** in
+the panel, or `burzblog schedule`). A scheduled post is still a draft: it is
+not in the export, and **your website does not show it until its next build**.
+When the time comes BurzBlog publishes the post and calls the deploy hook like
+a manual publish, so with a hook configured the site rebuilds a few seconds
+later. Without a hook, the post appears at your next build. Scheduling itself
+does not trigger a rebuild. If BurzBlog was stopped at the scheduled time, the
+post publishes when it starts again.
+
 ## The file format
 
 ```markdown
@@ -83,16 +108,15 @@ The post body in Markdown.
   absolute address on the BurzBlog origin (`https://blog.example.com/media/<name>`),
   so the website loads it from there; the export carries no image files. Images
   inserted in the body are absolute addresses the same way. Keep the BurzBlog
-  origin reachable, or copy the files from a backup's `media/` folder to your
-  own hosting and rewrite the addresses.
+  origin reachable, or [copy the images to your own hosting](#copying-images-to-your-own-hosting).
 - `featured: true` marks a post a site should lead with; it is written only
   for featured posts, and a file without it is not featured. It must be `true`
   or `false`. Posts that kept `featured` as extra frontmatter have it moved into
   this field when the database is upgraded, and files you import or push with it
   are read the same way. Sites list featured posts with
   `GET /api/content/posts?featured=true`.
-- `tags` (a YAML list), `author`, `seo` and `canonical` are present only when
-  set. Tags are lowercase words joined by hyphens, in the author's order; they
+- `description`, `tags` (a YAML list), `author`, `seo` and `canonical` are
+  present only when set. Tags are lowercase words joined by hyphens, in the author's order; they
   hold categories too (the content API also returns a display label for each,
   see [tag labels](api.md#tag-labels)). `seo` has `title` and `description`, and any other keys
   the author added under `seo` (`robots`, ...) are written back inside it.
@@ -136,10 +160,54 @@ Download posts before generating, in `package.json`:
 ```
 
 Set `BURZBLOG_SERVER` and `BURZBLOG_TOKEN` in the Vercel project settings, and
-add `content/blogs/` to `.gitignore`. The schema (`title`, `description`,
-`status`, `timestamps`, `coverImage`, `sitemap`) already matches what BurzBlog
-exports; add `tags: z.array(z.string()).default([])`, `author`, `canonical` and
-`seo: z.object({ title, description })` if your site uses them.
+add `content/blogs/` to `.gitignore`. Your content schema must accept the keys
+BurzBlog writes: `title` and `status` always, and `timestamps` (`publishedOn`
+and, when set, `updatedOn`), `description`, `coverImage`, `tags`, `author`,
+`featured`, `canonical`, `seo` and your own extra keys when they are set. Make
+every other key optional, for example `tags: z.array(z.string()).default([])`,
+`author: z.string().optional()` and `seo: z.object({ title, description })`.
+
+## Example: Astro
+
+Any site that can call an HTTP API at build time works the same way. This Astro
+page fetches every published post from the [content API](api.md#content-api) and
+renders each one with the sanitized HTML BurzBlog makes of its body:
+
+```astro
+---
+// src/pages/blog/[slug].astro
+const server = import.meta.env.BURZBLOG_SERVER;
+const headers = { Authorization: `Bearer ${import.meta.env.BURZBLOG_TOKEN}` };
+
+const get = async (path: string) => {
+  const res = await fetch(`${server}/api/content/${path}`, { headers });
+  if (!res.ok) throw new Error(`BurzBlog answered ${res.status} for ${path}`);
+  return res.json();
+};
+
+export const getStaticPaths = async () => {
+  const { items } = await get("posts?limit=500");
+  return Promise.all(
+    items.map(async (post) => {
+      const { html } = await get(`posts/${post.slug}/html`);
+      return { params: { slug: post.slug }, props: { post, html } };
+    }),
+  );
+};
+
+const { post, html } = Astro.props;
+---
+
+<h1>{post.title}</h1>
+<Fragment set:html={html} />
+```
+
+Set `BURZBLOG_SERVER` and `BURZBLOG_TOKEN` (a build token) in your host's
+environment. `limit` goes up to 500; a larger blog pages through `offset`. The
+list items carry `slug`, `title`, `description`, `tags`, `publishedOn` and the
+other fields listed in the API, without the body. The `html` is already
+sanitized, so `set:html` is safe for it. Text such as `description` is plain
+text: put it in the page as text, not as HTML.
 
 ## Redirecting renamed posts
 
@@ -198,31 +266,6 @@ If you export into `content/blogs`, keep `redirects.json` out of Nuxt Content's
 `include` pattern (the example above only matches `*.md`). Remove a redirect in
 the panel, under the post's slug in its settings, when you no longer want it.
 
-## 3. Rebuild on publish
-
-Create a deploy hook in your host (Vercel: **Project → Settings → Git → Deploy
-Hooks**) and give BurzBlog its URL through `BURZBLOG_DEPLOY_HOOK`. See
-[self-hosting](self-hosting.md#2-install-the-service).
-
-BurzBlog then POSTs to the hook a few seconds after published content changes:
-publishing, unpublishing, archiving a published post, or saving changes to a
-published post. Several saves in a row cause one rebuild. **Settings → Your
-website** shows the last request and has **Rebuild now**.
-
-The hook URL is treated as a secret: it is never shown in the panel or the API,
-and failures are reported without it.
-
-### Scheduled posts
-
-A draft can be scheduled to publish itself later (**Publish → Schedule…** in
-the panel, or `burzblog schedule`). A scheduled post is still a draft: it is
-not in the export, and **your website does not show it until its next build**.
-When the time comes BurzBlog publishes the post and calls the deploy hook like
-a manual publish, so with a hook configured the site rebuilds a few seconds
-later. Without a hook, the post appears at your next build. Scheduling itself
-does not trigger a rebuild. If BurzBlog was stopped at the scheduled time, the
-post publishes when it starts again.
-
 ## Feeds and sitemap
 
 BurzBlog makes an RSS feed, an Atom feed, a JSON Feed and a sitemap for your
@@ -272,6 +315,47 @@ The panel's preview renders Markdown without raw HTML, like most static site
 generators' safe defaults, and loads images from their `https://` URLs. Your
 site's own renderer (for example Nuxt Content with MDC components) decides the
 final look; components the preview does not know appear as plain text there.
+
+### Showing a draft to someone
+
+A draft is visible only to signed-in accounts. It is not in the export or the
+content API (both answer 404 for it), and BurzBlog has no private preview link.
+To let someone read a draft you can:
+
+- create an account for them with `burzblog user add <name> --data
+  /var/lib/burzblog`. They sign in and read the draft in the panel. An account
+  is an `admin` or an `author`, and an author can edit and publish any post, so
+  give one only to someone you trust to do that. BurzBlog cannot delete an
+  account; when the review is done, `burzblog user passwd <name>` to a password
+  only you know ends their browser and terminal logins;
+- send them the Markdown: `burzblog pull <slug>` writes `<slug>.md`, the text
+  with its frontmatter, which any Markdown viewer shows;
+- publish, or schedule, the post.
+
+### Copying images to your own hosting
+
+Uploads live on the BurzBlog server and are linked by absolute address. To
+serve them from your own site instead:
+
+1. Get the files. `burzblog backup backup-dir` (or **Settings → Backup →
+   Download all posts**) puts every upload in `media/`; a [snapshot](self-hosting.md#full-snapshots)
+   holds them too.
+2. Copy them to your site's static folder, for example `public/images/`. The
+   file names are a hash of the content plus the extension, so they never clash.
+3. In the build, after downloading the posts, point the addresses at your copy.
+   The posts hold full addresses, in the body and in `coverImage.url`:
+
+   ```sh
+   sed -i 's#https://blog.example.com/media/#/images/#g' content/blogs/*.md
+   ```
+
+4. Do this on every build, because each export brings back the original
+   addresses, and copy new uploads before you publish a post that uses them.
+
+Feeds carry the same addresses; fetch them after step 3 or rewrite them the same
+way. Until you finish, keep the BurzBlog origin reachable. If BurzBlog itself
+moves to a new address, use `burzblog rewrite-origin` instead (see
+[self-hosting](self-hosting.md#moving-the-blog-to-a-new-domain)).
 
 ### Links, images and feed addresses
 
