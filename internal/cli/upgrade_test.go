@@ -121,7 +121,8 @@ func TestUpgradeReplacesBinary(t *testing.T) {
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("the symlink was replaced instead of its target: %v, %v", fi, err)
 	}
-	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o755 {
+	// Windows has no Unix permission bits; Go reports 0666 for any writable file.
+	if fi, _ := os.Stat(real); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode = %v; want 0755", fi.Mode().Perm())
 	}
 	for _, want := range []string{"v1.4.0", "sudo systemctl restart burzblog", "backs itself up"} {
