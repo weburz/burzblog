@@ -10,3 +10,10 @@ overrides:
   launch-editor: 2.14.2
   tinypool: 2.1.2
   seroval: 1.7.1
+  # Security fixes for build-time tooling; drop each once its parent updates.
+  "cross-spawn@7": 7.1.2
+  "ws@8": 8.23.1
+  node-forge: 1.4.4
+  "tar@7": 8.0.2
+  "glob@13": 14.0.7
+  "minimatch@<11.0.8": 11.0.10
