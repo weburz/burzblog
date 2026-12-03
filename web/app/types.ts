@@ -176,6 +176,8 @@ export interface AuditList {
 export interface DeployStatus {
   configured: boolean;
   pending: boolean;
+  running: boolean;
+  retrying: boolean;
   lastAt: string | null;
   lastStatus: "" | "ok" | "failed";
   lastError: string;

@@ -287,7 +287,7 @@ versions: <code>{ &quot;error&quot;: {...}, &quot;current&quot;: { ...post } }</
 </tr>
 <tr>
 <td><code>POST /api/deploy</code></td>
-<td>admins only. Request a website rebuild now: 202 Accepted with the deploy status, because the hook is called in the background; 409 <code>deploy_unconfigured</code> when no deploy hook is set</td>
+<td>admins only. Request a website rebuild now: 202 Accepted with the deploy status, because the hook is called in the background; the status is <code>{configured, pending, running, retrying, lastAt, lastStatus, lastError}</code>, where <code>running</code> is true while a call to the hook is in flight and <code>retrying</code> while a failed call waits to be repeated (a failed call is retried up to three times over about eight minutes, and a new rebuild request replaces a waiting retry); 409 <code>deploy_unconfigured</code> when no deploy hook is set</td>
 </tr>
 <tr>
 <td><code>GET /api/audit</code></td>
