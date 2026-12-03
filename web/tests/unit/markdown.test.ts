@@ -39,6 +39,19 @@ describe("wrap", () => {
   it("inserts empty markers at the cursor", () => {
     expect(wrap("ab", 1, 1, "_")).toEqual({ text: "a__b", start: 2, end: 2 });
   });
+  it("unwraps a selection that includes its own markers", () => {
+    expect(wrap("say **hello** now", 4, 13, "**")).toEqual({
+      text: "say hello now",
+      start: 4,
+      end: 9,
+    });
+    expect(wrap("a `b` c", 2, 5, "`").text).toBe("a b c");
+    expect(wrap("a _b_ c", 2, 5, "_").text).toBe("a b c");
+  });
+  it("wraps instead of unwrapping across separate spans", () => {
+    expect(wrap("**a** and **b**", 0, 15, "**").text).toBe("****a** and **b****");
+    expect(wrap("**a** x **b**", 2, 11, "**").text).toBe("****a** x **b****");
+  });
 });
 
 describe("prefixLines", () => {
@@ -50,6 +63,22 @@ describe("prefixLines", () => {
   });
   it("replaces a heading level instead of stacking", () => {
     expect(prefixLines("### Title", 2, 2, "## ").text).toBe("## Title");
+  });
+  it("switches between list kinds instead of stacking", () => {
+    expect(prefixLines("1. item", 0, 7, "- ").text).toBe("- item");
+    expect(prefixLines("- item", 0, 6, "1. ").text).toBe("1. item");
+    expect(prefixLines("- [ ] item", 0, 10, "- ").text).toBe("- item");
+    expect(prefixLines("* item", 0, 6, "1. ").text).toBe("1. item");
+    expect(prefixLines("  - item", 0, 8, "1. ").text).toBe("  1. item");
+  });
+  it("toggles a task or numbered list off", () => {
+    expect(prefixLines("1. a\n2. b", 0, 10, "1. ").text).toBe("a\nb");
+    expect(prefixLines("- [x] a", 0, 7, taskPrefix).text).toBe("a");
+  });
+  it("makes a mixed selection one kind of list", () => {
+    expect(prefixLines("- a\n1. b\nc", 0, 11, "- ").text).toBe("- a\n- b\n- c");
+    expect(prefixLines("- a\n- b", 0, 7, "- ").text).toBe("a\nb");
+    expect(prefixLines("> a\nb", 0, 5, "> ").text).toBe("> a\n> b");
   });
   it("numbers ordered lists", () => {
     expect(prefixLines("a\nb\nc", 0, 5, "1. ").text).toBe("1. a\n2. b\n3. c");
