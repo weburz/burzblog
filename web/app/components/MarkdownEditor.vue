@@ -19,7 +19,7 @@ import {
   wrap,
   type Edit,
 } from "../utils/markdown";
-import { markdownFor, uploadable } from "../utils/media";
+import { markdownFor, pastedUploads, uploadable } from "../utils/media";
 
 const model = defineModel<string>({ required: true });
 const props = defineProps<{ readonly?: boolean }>();
@@ -274,15 +274,19 @@ const drop = (event: DragEvent) => {
 };
 
 // Pasting a link over selected words turns them into a Markdown link; pasting
-// an image (a screenshot, say) uploads it.
+// an image (a screenshot, say) uploads it. A paste of cells or a Word excerpt
+// carries a picture of its text too; the text goes in and the picture is left.
 const paste = (event: ClipboardEvent) => {
   const el = area.value;
+  const text = event.clipboardData?.getData("text/plain")?.trim() ?? "";
   if (event.clipboardData?.files.length) {
-    event.preventDefault();
-    void addFiles(event.clipboardData.files);
+    const files = pastedUploads(event.clipboardData.files, text);
+    if (files.length) {
+      event.preventDefault();
+      void addFiles(files);
+    }
     return;
   }
-  const text = event.clipboardData?.getData("text/plain")?.trim() ?? "";
   if (!el || el.selectionStart === el.selectionEnd || !/^https?:\/\/\S+$/.test(text))
     return;
   event.preventDefault();

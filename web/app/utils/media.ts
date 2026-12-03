@@ -45,3 +45,18 @@ export const markdownFor = (item: MediaItem): string =>
 // empty entries are skipped.
 export const uploadable = (files: ArrayLike<File> | null | undefined): File[] =>
   Array.from(files ?? []).filter((file) => file.size > 0);
+
+// The files of a paste worth uploading. A paste that carries text along with
+// an image (spreadsheet cells, Word) holds a rendered picture of that text,
+// which the writer does not want, so only an image-only paste uploads. Some
+// systems put a copied file's name on the clipboard as text; that does not
+// count as text.
+export const pastedUploads = (
+  files: ArrayLike<File> | null | undefined,
+  text: string,
+): File[] => {
+  const picked = uploadable(files);
+  const typed = text.trim();
+  if (!typed || picked.some((file) => file.name === typed)) return picked;
+  return [];
+};
