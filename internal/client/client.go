@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,17 +21,28 @@ type Client struct {
 	Server string
 	Token  string
 	HTTP   *http.Client
+	// APITimeout bounds an ordinary API call from request to last byte.
+	// Downloads are not bound by it: they only need to keep making progress.
+	APITimeout time.Duration
 	// UserAgent identifies the CLI version in server logs.
 	UserAgent string
 }
 
 // New returns a client for server with token.
 func New(server, token, userAgent string) *Client {
+	// No total timeout on the client: a backup of a large blog on a slow link
+	// is fine as long as bytes keep arriving. The transport still gives up
+	// on a server that never connects or never answers.
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	tr.TLSHandshakeTimeout = 15 * time.Second
+	tr.ResponseHeaderTimeout = 60 * time.Second
 	return &Client{
-		Server:    strings.TrimRight(server, "/"),
-		Token:     token,
-		HTTP:      &http.Client{Timeout: 60 * time.Second},
-		UserAgent: userAgent,
+		Server:     strings.TrimRight(server, "/"),
+		Token:      token,
+		HTTP:       &http.Client{Transport: tr},
+		APITimeout: 60 * time.Second,
+		UserAgent:  userAgent,
 	}
 }
 
@@ -90,7 +102,36 @@ type Token struct {
 	Secret   string `json:"secret"`
 }
 
+// request is an ordinary API call: the whole exchange, body included, must
+// finish within APITimeout.
 func (c *Client) request(ctx context.Context, method, path string, body io.Reader, header http.Header) (*http.Response, error) {
+	if c.APITimeout <= 0 {
+		return c.do(ctx, method, path, body, header)
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.APITimeout)
+	resp, err := c.do(ctx, method, path, body, header)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases a request's timeout when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+// do sends the request with no deadline of its own beyond ctx's, for
+// downloads that run as long as they make progress.
+func (c *Client) do(ctx context.Context, method, path string, body io.Reader, header http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.Server+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
@@ -307,7 +348,7 @@ func (c *Client) SaveMarkdown(ctx context.Context, slug, doc string, version int
 // Backup downloads every post, whatever its status, as a gzipped tar. The
 // caller closes it.
 func (c *Client) Backup(ctx context.Context) (io.ReadCloser, error) {
-	resp, err := c.request(ctx, http.MethodGet, "/api/backup.tar.gz", nil, nil)
+	resp, err := c.do(ctx, http.MethodGet, "/api/backup.tar.gz", nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +357,7 @@ func (c *Client) Backup(ctx context.Context) (io.ReadCloser, error) {
 
 // Export downloads published posts as a gzipped tar. The caller closes it.
 func (c *Client) Export(ctx context.Context) (io.ReadCloser, error) {
-	resp, err := c.request(ctx, http.MethodGet, "/api/export.tar.gz", nil, nil)
+	resp, err := c.do(ctx, http.MethodGet, "/api/export.tar.gz", nil, nil)
 	if err != nil {
 		return nil, err
 	}
