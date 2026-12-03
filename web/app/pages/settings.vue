@@ -147,7 +147,7 @@ const rebuild = async () => {
     poll = setInterval(async () => {
       const s = await request<Settings>("/api/settings").catch(() => null);
       if (s && settings.value) settings.value.deploy = s.deploy;
-      if (s && !s.deploy.pending) {
+      if (s && !s.deploy.pending && !s.deploy.running && !s.deploy.retrying) {
         clearInterval(poll);
         deploying.value = false;
       }
@@ -382,7 +382,12 @@ const scopeUse = (t: Token) =>
                   "
                   class="size-4"
                 />
-                <template v-if="settings.deploy.pending">Rebuild requested…</template>
+                <template v-if="settings.deploy.pending || settings.deploy.running"
+                  >Rebuild requested…</template
+                >
+                <template v-else-if="settings.deploy.retrying"
+                  >The last rebuild request failed; trying again shortly…</template
+                >
                 <template v-else-if="settings.deploy.lastStatus === 'ok'"
                   >Last rebuild requested
                   {{ editedLabel(settings.deploy.lastAt!, now).toLowerCase() }}</template
