@@ -268,6 +268,16 @@ slug.
   `action` is `created`, `updated`, `unchanged`, `skipped` or `failed`; `error`
   is `{"code","message"}` and only present on failures.
 
+### From WordPress, Ghost or another system
+
+BurzBlog has no importer for WordPress, Ghost, Substack or Medium, and does not
+read their export files. `burzblog import` reads Markdown files with
+frontmatter only. Convert the posts to `<slug>.md` files first with a tool for
+your old system (many static site generators have one), give each a `title`
+and, if you want it live, `status: published`, then run `burzblog import
+<folder> --dry-run` to see what would happen and `burzblog import <folder>`.
+Images stay at their old addresses until you upload them and edit the links.
+
 ## Backing up your posts
 
 ```sh

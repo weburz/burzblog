@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 # Runs on every pull request and merge-queue entry; `task check` runs the same
-# gates locally. `go` and `web` are required checks for main.
+# gates locally. `go` and `web` are required checks for main; `windows` is not.
 jobs:
   go:
     runs-on: ubuntu-24.04
@@ -33,6 +33,22 @@ jobs:
           version: '3.54.0'
       - run: task go:check
       - run: task vuln
+  # The Go tests on Windows, where file locks and renames differ from Linux. It
+  # skips -race (a C toolchain makes it slow there); the `go` job runs it.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      # Keep line endings as committed: the tests compare against checked-in files.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test ./... -count=1
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

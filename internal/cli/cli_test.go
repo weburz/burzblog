@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,6 +76,9 @@ func (e *env) must(stdin string, args ...string) string {
 // editor installs a fake $EDITOR that runs a sed script on the file.
 func (e *env) editor(script string) {
 	e.t.Helper()
+	if runtime.GOOS == "windows" {
+		e.t.Skip("the fake editor is a POSIX shell script that runs sed")
+	}
 	path := filepath.Join(e.t.TempDir(), "editor.sh")
 	body := "#!/bin/sh\nset -e\nsed -i '" + script + "' \"$1\"\n"
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
@@ -101,7 +105,7 @@ func TestTerminalWorkflow(t *testing.T) {
 		t.Errorf("login = %q", out)
 	}
 	info, err := os.Stat(filepath.Join(e.config, "config.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("config file: %v %v", info, err)
 	}
 	if out := e.must("", "whoami"); !strings.Contains(out, "ada") {

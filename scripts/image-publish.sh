@@ -44,6 +44,6 @@ if $dry_run; then
 fi
 
 docker buildx build --builder burzblog-publish --platform "$platforms" --build-arg "VERSION=$version" \
-  --provenance=false "${tags[@]}" --metadata-file "$scratch/meta.json" --push .
+  --provenance=mode=max --sbom=true "${tags[@]}" --metadata-file "$scratch/meta.json" --push .
 sed -n 's/.*"containerimage.digest": *"\([^"]*\)".*/\1/p' "$scratch/meta.json" |
   sed "s|^|published $repo@|"
