@@ -1,6 +1,6 @@
 # Local build of BurzBlog. compose.dist.yaml is the same service for a
-# published image. Create the data directory first (owned by BURZBLOG_UID):
-# Compose refuses to invent a root-owned replacement for a missing path.
+# published image. Create the data directory first, owned by BURZBLOG_UID and
+# BURZBLOG_GID (mkdir -m 700 data), or Docker may create it as root.
 services:
   burzblog:
     image: burzblog:local
@@ -9,6 +9,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Survives reboots, but also retries a fatal config error (wrong
+    # BURZBLOG_UID, unwritable data directory) forever, with growing pauses.
+    # If the container keeps restarting, read `docker compose logs burzblog`.
     restart: unless-stopped
     stop_grace_period: 25s
     # Published on host loopback only; put your HTTPS reverse proxy in front.
@@ -48,4 +51,6 @@ services:
         source: ${BURZBLOG_DATA_DIR:-./data}
         target: /data
         bind:
+          # Linux Docker Engine then refuses a missing directory; Docker
+          # Desktop ignores this and creates it as root. Create it yourself.
           create_host_path: false

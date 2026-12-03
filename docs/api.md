@@ -46,14 +46,24 @@ specific cause when there is one.
 { "error": { "code": "validation", "message": "Fix the highlighted field, then save again.", "detail": "title must not be empty." } }
 ```
 
-Codes include `bad_request` (400: invalid JSON, an unknown `status`, a missing
-`?version=`, or a post action or revision restore without `version`), `authentication` (401), `credentials` (401), `code`,
-`challenge` and `second_factor_required` (401: a wrong two-factor code, a missing
-or expired sign-in challenge, a token request without its code), `rate_limited`
-(429), `origin`/`csrf`/`scope`/`role`/`setup_token` (403), `not_found` (404), `validation` and
-`preview_limit` (422), `busy` (503), `slug_taken`, `conflict`, `state`, `setup_done` and
-`deploy_unconfigured` and `in_use` (409), `version_required` (428), `too_large`
-(413), `content_type` and `unsupported_type` (415) and `media_disabled` (501).
+Codes, with the status each comes with:
+
+| Status | Codes |
+|---|---|
+| 400 | `bad_request` (invalid JSON, an unknown `status`, a missing `?version=`, or a post action or revision restore without `version`); `validation` (a name or password `burzblog user add` would refuse in `POST /api/setup`, a token request, or a new password that is too weak); `credentials` (the current password is wrong in `POST /api/account/password` and `POST /api/account/2fa/start`); `code` (a wrong code in `POST /api/account/2fa/confirm`) |
+| 401 | `authentication` (no or unknown credential); `credentials` (a wrong username or password at sign-in); `code`, `challenge` and `second_factor_required` (a wrong two-factor code, a missing or expired sign-in challenge, a token request without its code) |
+| 403 | `origin`, `csrf`, `scope`, `role`, `setup_token` |
+| 404 | `not_found` |
+| 405 | `method_not_allowed` (a known path with an unsupported method; carries `Allow`) |
+| 409 | `slug_taken`, `conflict`, `state`, `in_use`, `setup_done`, `deploy_unconfigured`, `site_url_missing`, `two_factor_on`, `two_factor_off` |
+| 413 | `too_large` |
+| 415 | `content_type`, `unsupported_type` |
+| 422 | `validation` (a field of a post, tag label, media record or query is not acceptable), `preview_limit` |
+| 428 | `version_required` |
+| 429 | `rate_limited` |
+| 500 | `internal` (the server failed and logged why; the change may not be saved) |
+| 501 | `media_disabled` |
+| 503 | `busy` (with `Retry-After: 5`), `unavailable` (`GET /healthz` when the database does not answer) |
 
 `detail` of a 400 for a request body is plain English: it names the field and
 what it must be (`The field "version" must be a whole number.`), and for an
@@ -82,10 +92,10 @@ versions: `{ "error": {...}, "current": { ...post } }`.
 | `POST /api/account/2fa/start` | `{password}` → `{secret, uri}`, a pending 160-bit secret (base32) and its `otpauth://` address; replaces an earlier pending secret; 409 `two_factor_on` if it is already on |
 | `POST /api/account/2fa/confirm` | `{code}` → `{enabled: true, recoveryCodes: [10 codes]}`; the codes are shown only in this answer; 400 `code` if the code is wrong; 429 `rate_limited` once wrong codes and sign-in failures use up the account's ten attempts per 15 minutes |
 | `POST /api/account/2fa/disable` | `{password, code}`; ends every other browser session; 409 `two_factor_off` if it is not on |
-| `GET /api/settings` | admins only. `{username, origin, version, deploy, site}`; `site` is `{configured, feeds}` plus, when a site URL is set, `{url, title, description, language, postPath, tagPath}` (`feeds` lists the feed and sitemap routes, empty when not configured) |
+| `GET /api/settings` | admins only. `{username, origin, version, deploy, site, snapshot, schedule}`; `site` is `{configured, feeds}` plus, when a site URL is set, `{url, title, description, language, postPath, tagPath}` (`feeds` lists the feed and sitemap routes, empty when not configured); `snapshot` is `{at, file}` for the newest `snapshot.create` in the audit log, or `null` when there is none; `schedule` is `null` unless automatic snapshots are on (see [self-hosting](self-hosting.md#automatic-snapshots)), then `{everySeconds, to, keep, encrypted, heartbeat, nextAt, running}` plus `lastError`, `lastErrorAt` and `warning` when they apply |
 | `GET /api/updates` | admins only. `{enabled, update}`: `enabled` is whether `--check-updates` is on; `update` is `null` when checks are off or none has succeeded yet, otherwise `{current, latest, available, url, checkedAt}` (versions without the leading `v`; `url` is the release page; `available` is false for the same version, an older one and development builds). Answered from memory, it never contacts GitHub itself |
-| `POST /api/deploy` | admins only. Request a website rebuild now; 409 `deploy_unconfigured` when no deploy hook is set |
-| `GET /api/audit` | admins only. `?limit=` (1 to 500, default 100) and `?offset=` page the audit log, newest first: `{items: [{id, at, actorId?, actor, tokenId?, action, target, remote}], total}`. `actor` is an account name, or `host` or `scheduler`; `actorId` and `tokenId` are left out when there is none. Actions: `login.success`, `login.failure`, `account.create`, `role.change`, `password.change`, `2fa.enable`, `2fa.disable`, `2fa.recovery`, `token.create`, `token.revoke`, `post.publish`, `post.unpublish`, `post.archive`, `post.restore`, `post.schedule`, `post.unschedule`, `post.duplicate`, `post.delete`, `redirect.delete`, `deploy`, `backup.download`. There is no route to change or remove an entry |
+| `POST /api/deploy` | admins only. Request a website rebuild now: 202 Accepted with the deploy status, because the hook is called in the background; 409 `deploy_unconfigured` when no deploy hook is set |
+| `GET /api/audit` | admins only. `?limit=` (1 to 500, default 100) and `?offset=` page the audit log, newest first: `{items: [{id, at, actorId?, actor, tokenId?, action, target, remote}], total}`. `actor` is an account name, or `host` or `scheduler`; `actorId` and `tokenId` are left out when there is none. Actions: `login.success`, `login.failure`, `account.create`, `role.change`, `password.change`, `2fa.enable`, `2fa.disable`, `2fa.recovery`, `token.create`, `token.revoke`, `post.publish`, `post.unpublish`, `post.archive`, `post.restore`, `post.schedule`, `post.unschedule`, `post.duplicate`, `post.update`, `post.delete`, `redirect.delete`, `tag.label`, `media.upload`, `media.update`, `media.delete`, `deploy`, `backup.download`, `snapshot.create`, `snapshot.restore` and `snapshot.fail`. Changes made with the `burzblog` command on the host (accounts, roles, passwords, two-factor resets, `post.update` from `burzblog rewrite-origin`, snapshots) are recorded with `actor` `host`; snapshots the server makes on its own schedule use `scheduler`. There is no route to change or remove an entry |
 
 ## Posts
 
@@ -117,6 +127,22 @@ Blog metadata, all optional:
 | `featured` | `true` marks a post a site should lead with, `false` (the default) does not. Saving it is a change like any other: it makes a new version and the previous one is kept as a revision. A `PUT` that leaves `featured` out keeps the post's current value (unlike `tags` and `author`), so clients written before the flag cannot unfeature a post by accident |
 
 Single-line fields reject control characters, tabs included, like `title`.
+
+Limits of a post, checked on every save, import and push (a 422 `validation`
+names the field). Lengths are in characters, except `body` and `extra`:
+
+| Field | Limit |
+|---|---|
+| `slug` | 120 characters |
+| `title` | 300 characters |
+| `description` | 2000 characters |
+| `coverUrl`, `canonicalUrl` | 2048 characters |
+| `coverAlt` | 500 characters |
+| `body` | 2 MiB |
+| `extra` | 64 KiB |
+| `tags` | 20 tags of 40 characters each |
+| `author` | 100 characters |
+| `seoTitle`, `seoDescription` | 120 and 320 characters |
 
 | | |
 |---|---|
@@ -152,6 +178,9 @@ within 30 minutes of each other share one revision: each replaces the one
 the previous autosave left. A save without the flag always keeps its own
 revision, and is never folded. The browser panel autosaves drafts.
 
+A save that changes nothing returns the post unchanged, without a new version.
+Every change keeps the previous content as a revision.
+
 Each revision in the list carries `version`, `savedAt`, `savedBy` and a state:
 `slug`, `title`, `status`, `words` (the body's word count) and the digests
 `descriptionDigest`, `coverDigest` and `settingsDigest` (extra, dates, tags,
@@ -169,8 +198,8 @@ What you type is read as plain words: every word must appear and the last one
 matches as a prefix, so `gol` finds `golang`. Quotes, `*`, `-`, `OR`, `NEAR`,
 `title:` and the like are not search syntax; punctuation separates words and
 `OR` is just a word. At most 16 words count. A `q` without any word filters
-nothing. Without `sort`, results come best match first (title matches weigh
-most, then description, tags, slug, author and body); with `sort` the sort wins.
+nothing. Without `sort`, results come best match first (a title match weighs
+most, then tags, description, slug, author and body); with `sort` the sort wins.
 `total` and paging work as without `q`. In the content API each item of a
 search also has `snippet`, up to about 24 words of the Markdown body near the
 match, as plain text (Markdown syntax included, never HTML): escape it before
@@ -197,9 +226,6 @@ A preview is also refused when the HTML would pass 8 MiB (422 `preview_limit`).
 At most two previews render at once; one that waits more than 5 seconds for a
 slot gets a 503 `busy` with `Retry-After: 5`, and the panel retries on the next
 edit.
-
-A save that changes nothing returns the post unchanged, without a new version.
-Every change keeps the previous content as a revision.
 
 ### Scheduled publishing
 
@@ -297,10 +323,10 @@ is featured); other keys under `seo` stay in `extra`.
 
 | | |
 |---|---|
-| `GET /api/posts/{slug}/markdown` | `text/markdown`, with `ETag: "<version>"` |
+| `GET /api/posts/{slug}/markdown` | `text/markdown`, with `ETag: "<version>"` and `X-BurzBlog-Status` (`draft`, `published` or `archived`), so a client knows the status without parsing the frontmatter |
 | `PUT /api/posts/{slug}/markdown` | `If-Match: "<version>"` saves; `If-None-Match: *` creates a new post |
-| `GET /api/export.tar.gz` | every published post as `<slug>.md` in a gzipped tar, then `feed.xml`, `feed.atom`, `feed.json` and `sitemap.xml` when a [site URL](#feeds-and-sitemap) is set; admins only (403 `role`, also for an author's token); export tokens allowed |
-| `GET /api/backup.tar.gz` | every post, drafts and archived included, as `<status>/<slug>.md`, a `README.txt`, and every uploaded file as `media/<name>`, in a gzipped tar; admins only (403 `role`); session or write token, not export tokens |
+| `GET /api/export.tar.gz` | every published post as `<slug>.md` in a gzipped tar, then `feed.xml`, `feed.atom`, `feed.json` and `sitemap.xml` when a [site URL](#feeds-and-sitemap) is set; admins only (403 `role`, also for an author's token); export tokens allowed. `X-BurzBlog-Posts` holds the number of published posts |
+| `GET /api/backup.tar.gz` | every post, drafts and archived included, as `<status>/<slug>.md`, a `README.txt`, and every uploaded file as `media/<name>`, in a gzipped tar; admins only (403 `role`); session or write token, not export tokens. `X-BurzBlog-Posts` holds the number of posts it contains |
 
 The backup holds current posts only, always with a `status` line (archived posts
 are stored as `draft`; the folder says `archived`). Revisions are not included:

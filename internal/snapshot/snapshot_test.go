@@ -341,6 +341,72 @@ func TestBadSnapshotLeavesTheBlogAlone(t *testing.T) {
 	}
 }
 
+// TestFailedRestoreLeavesNoReplacedFolder breaks the unpacked snapshot after
+// the restore has moved the blog aside, and checks that the restore puts the
+// blog back and removes the folders it made for it.
+func TestFailedRestoreLeavesNoReplacedFolder(t *testing.T) {
+	from := newBlog(t)
+	data, _ := from.snapshot(t, "")
+	for _, tc := range []struct {
+		name, remove string
+		backups      bool
+	}{
+		{"database missing, no backups folder", store.FileName, false},
+		{"uploads missing, no backups folder", media.DirName, false},
+		{"database missing, earlier backups kept", store.FileName, true},
+		{"uploads missing, earlier backups kept", media.DirName, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			victim := newBlog(t)
+			victim.st.Close()
+			before, _ := os.ReadFile(filepath.Join(victim.dir, store.FileName))
+			backups := filepath.Join(victim.dir, store.BackupDir)
+			earlier := filepath.Join(backups, "burzblog-earlier.tar.gz")
+			if tc.backups {
+				if err := os.MkdirAll(backups, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(earlier, []byte("kept"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Now runs after the snapshot is unpacked and before the move.
+			now := func() time.Time {
+				staged, _ := filepath.Glob(filepath.Join(victim.dir, ".restore-*"))
+				for _, dir := range staged {
+					if err := os.RemoveAll(filepath.Join(dir, tc.remove)); err != nil {
+						t.Error(err)
+					}
+				}
+				return time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)
+			}
+			_, err := Restore(context.Background(), bytes.NewReader(data), nil, victim.dir, RestoreOptions{Force: true, Now: now})
+			if err == nil {
+				t.Fatal("restore succeeded with a broken snapshot")
+			}
+			after, err := os.ReadFile(filepath.Join(victim.dir, store.FileName))
+			if err != nil || !bytes.Equal(before, after) {
+				t.Errorf("the database was not put back: %v", err)
+			}
+			for name := range victim.files {
+				if _, err := os.Stat(filepath.Join(victim.dir, media.DirName, name)); err != nil {
+					t.Errorf("upload %s: %v", name, err)
+				}
+			}
+			if left, _ := filepath.Glob(filepath.Join(backups, ReplacedPrefix+"*")); len(left) != 0 {
+				t.Errorf("replaced folder left behind: %v", left)
+			}
+			if tc.backups {
+				if got, err := os.ReadFile(earlier); err != nil || string(got) != "kept" {
+					t.Errorf("an earlier backup was disturbed: %q, %v", got, err)
+				}
+			} else if _, err := os.Stat(backups); !os.IsNotExist(err) {
+				t.Errorf("empty backups folder left behind: %v", err)
+			}
+		})
+	}
+}
+
 func TestSnapshotErrorsAreClear(t *testing.T) {
 	ctx := context.Background()
 	target := func() string { return filepath.Join(t.TempDir(), "data") }

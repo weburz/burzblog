@@ -74,8 +74,10 @@ jobs:
   windows-storage:
     needs: version
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      # Keep line endings as committed: the tests compare against checked-in files.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -83,8 +85,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Verify native data directory and restore locks
-        run: go test ./internal/store ./internal/snapshot -run 'TestOpenSharedHoldsTheLock|TestRestore(RefusesWhileAServerRuns|FinishRunsUnderTheLock|IntoAnEmptyMediaFolder)' -count=1 -v
+      - name: Run every Go test natively, including the data directory and restore locks
+        run: go test ./... -count=1
 
   binaries:
     needs: version
@@ -202,7 +204,10 @@ jobs:
         with:
           context: .
           push: true
-          provenance: false
+          # Build provenance and an SBOM, attached to the image index. The
+          # smoke-test build above uses `load: true`, which cannot carry them.
+          provenance: mode=max
+          sbom: true
           labels: |
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}

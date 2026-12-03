@@ -360,6 +360,7 @@ func Restore(ctx context.Context, r io.Reader, pass PassphraseFunc, dataDir stri
 	// Move the current data aside, every part that exists, keeping the WAL
 	// files with their database.
 	var moved [][2]string
+	createdBackups := false
 	putBack := func() {
 		for i := len(moved) - 1; i >= 0; i-- {
 			os.Rename(moved[i][1], moved[i][0])
@@ -368,10 +369,16 @@ func Restore(ctx context.Context, r io.Reader, pass PassphraseFunc, dataDir stri
 		if res.Replaced != "" {
 			_ = os.Remove(res.Replaced)
 		}
+		// Likewise the backups folder, if this restore made it and it is empty.
+		if createdBackups {
+			_ = os.Remove(filepath.Join(dataDir, store.BackupDir))
+		}
 	}
 	if existing {
 		res.Replaced = filepath.Join(dataDir, store.BackupDir,
 			ReplacedPrefix+now().UTC().Format("20060102T150405.000Z"))
+		_, statErr := os.Stat(filepath.Dir(res.Replaced))
+		createdBackups = errors.Is(statErr, fs.ErrNotExist)
 		if err := os.MkdirAll(filepath.Dir(res.Replaced), 0o700); err != nil {
 			return nil, fmt.Errorf("create restore backup directory: %w", err)
 		}

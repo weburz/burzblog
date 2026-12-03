@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,9 @@ func TestUpgradeReplacesBinary(t *testing.T) {
 	}
 	link := filepath.Join(dir, "burzblog")
 	if err := os.Symlink(real, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating a symlink needs a privilege this account lacks: %v", err)
+		}
 		t.Fatal(err)
 	}
 	r := runUpgradeAt(t, f, "v1.3.0", false, link)
@@ -117,7 +121,8 @@ func TestUpgradeReplacesBinary(t *testing.T) {
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("the symlink was replaced instead of its target: %v, %v", fi, err)
 	}
-	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o755 {
+	// Windows has no Unix permission bits; Go reports 0666 for any writable file.
+	if fi, _ := os.Stat(real); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode = %v; want 0755", fi.Mode().Perm())
 	}
 	for _, want := range []string{"v1.4.0", "sudo systemctl restart burzblog", "backs itself up"} {
