@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,9 @@ func TestUpgradeReplacesBinary(t *testing.T) {
 	}
 	link := filepath.Join(dir, "burzblog")
 	if err := os.Symlink(real, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating a symlink needs a privilege this account lacks: %v", err)
+		}
 		t.Fatal(err)
 	}
 	r := runUpgradeAt(t, f, "v1.3.0", false, link)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -99,7 +100,8 @@ func TestOpenBacksUpBeforeMigrating(t *testing.T) {
 		mode os.FileMode
 	}{{filepath.Join(dir, BackupDir), 0o700}, {backup, 0o600}} {
 		info, err := os.Stat(p.path)
-		if err != nil || info.Mode().Perm() != p.mode {
+		// Windows does not keep Unix permission bits.
+		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != p.mode) {
 			t.Errorf("%s mode = %v, %v; want %v", p.path, info.Mode().Perm(), err, p.mode)
 		}
 	}
