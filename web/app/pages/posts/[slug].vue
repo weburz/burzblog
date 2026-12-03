@@ -9,6 +9,7 @@ import { copyText } from "../../utils/clipboard";
 import { duplicatePost } from "../../utils/duplicate";
 import { noSiteUrlNotice, publicPostUrl } from "../../utils/site";
 import { matchesTitle, slugify, untitledPattern } from "../../utils/slug";
+import { fieldChanges } from "../../utils/conflict";
 import { diffTooLong, lineDiff } from "../../utils/diff";
 import { isEmptyDraft, isTransientFailure, retryBackoff } from "../../utils/draft";
 import type { PaletteCommand } from "../../utils/palette";
@@ -54,6 +55,8 @@ const confirm = reactive({
   color: "error" as "error" | "primary",
   run: () => {},
 });
+const ask = (opts: Omit<typeof confirm, "open">) =>
+  Object.assign(confirm, opts, { open: true });
 const justSaved = ref(false);
 // "Saved" shows for a moment after each save; a quick next save restarts it.
 let savedFlash: ReturnType<typeof setTimeout> | undefined;
@@ -121,6 +124,8 @@ useHead({
 const backupKey = (slug: string) => `burzblog:unsaved:${slug}`;
 let backupTimer: ReturnType<typeof setTimeout> | undefined;
 const backupDraft = () => {
+  // The editor is locked while the recovered copy is on offer, so this only
+  // guards a change that gets past the lock; it must not overwrite that copy.
   if (!post.value || !draft.value || recovered.value) return;
   const key = backupKey(post.value.slug);
   try {
@@ -407,6 +412,9 @@ const save = async (
   }
 };
 
+const changes = computed(() =>
+  conflict.value && draft.value ? fieldChanges(draft.value, conflict.value) : [],
+);
 const keepMine = () => conflict.value && save(conflict.value.version);
 
 // Drafts save themselves a moment after typing stops, so nothing depends on
@@ -482,13 +490,22 @@ onUnmounted(() => {
   window.removeEventListener("pagehide", flushAutosave);
   window.removeEventListener("online", retryAutosave);
 });
-const useTheirs = () => {
+const takeTheirs = () => {
   if (!conflict.value) return;
   clearBackup(conflict.value.slug);
   show(conflict.value);
   conflict.value = null;
   comparing.value = false;
 };
+// It throws away this browser's text and its backup, so it asks first.
+const useTheirs = () =>
+  ask({
+    title: "Use their version?",
+    body: "Your unsaved changes, here and in this browser's backup, are discarded for good. Choose Keep mine to save them over theirs instead.",
+    label: "Use theirs",
+    color: "error",
+    run: takeTheirs,
+  });
 
 const action = async (
   name: "publish" | "unpublish" | "archive" | "restore" | "schedule" | "unschedule",
@@ -559,9 +576,6 @@ const action = async (
     acting.value = false;
   }
 };
-
-const ask = (opts: Omit<typeof confirm, "open">) =>
-  Object.assign(confirm, opts, { open: true });
 
 const publish = () =>
   ask({
@@ -1290,7 +1304,7 @@ const primary = computed(() => {
           {{ editedLabel(new Date(recovered.at).toISOString(), now).toLowerCase() }} are
           still in this browser.</strong
         >
-        Bring them back to keep working on them.
+        Bring them back or discard them to keep writing; the editor is locked until then.
       </p>
       <div class="editor-notice-actions">
         <UButton color="neutral" variant="ghost" @click="discardBackup">Discard</UButton>
@@ -1335,6 +1349,20 @@ const primary = computed(() => {
               <span class="diff-text">{{ line.text || " " }}</span>
             </div>
           </div>
+          <dl
+            v-if="changes.length"
+            class="diff-fields"
+            role="region"
+            aria-label="Setting differences"
+          >
+            <div v-for="change in changes" :key="change.field" class="diff-field">
+              <dt>{{ change.label }}</dt>
+              <dd>
+                <span class="diff-key diff-removed">{{ change.mine || "(empty)" }}</span>
+                <span class="diff-key diff-added">{{ change.theirs || "(empty)" }}</span>
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
       <div class="editor-notice-actions">
@@ -1400,7 +1428,7 @@ const primary = computed(() => {
         aria-label="Writing"
         @scroll.passive="onWriteScroll"
       >
-        <div class="write-column">
+        <div class="write-column" :inert="recovered ? true : undefined">
           <textarea
             id="post-title"
             ref="titleField"
@@ -1479,7 +1507,7 @@ const primary = computed(() => {
       :status="post.status"
       :saved-slug="post.slug"
       :post-url="session.postUrl"
-      :readonly="archived"
+      :readonly="archived || Boolean(recovered)"
       :redirects="redirects"
       :close-focus="closeFocus"
       @remove-redirect="removeRedirect"
