@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,8 @@ func TestOpenRestrictsFileAndReopens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
+	// Windows does not keep Unix permission bits.
+	if mode := info.Mode().Perm(); runtime.GOOS != "windows" && mode != 0o600 {
 		t.Errorf("database mode = %o, want 600", mode)
 	}
 	s, err = Open(ctx, dir)
@@ -229,6 +231,10 @@ func TestListPosts(t *testing.T) {
 func TestListPostsSort(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()
+	// Each write is a minute later than the last, so updated order never
+	// depends on the clock's resolution (about 16 ms on Windows).
+	tick := time.Date(2026, 2, 1, 9, 0, 0, 0, time.UTC)
+	s.SetClock(func() time.Time { tick = tick.Add(time.Minute); return tick })
 	at := func(d int) *time.Time { v := time.Date(2026, 1, d, 9, 0, 0, 0, time.UTC); return &v }
 	// Created in this order: b-post, A-post, c-post, d-post.
 	s.CreatePost(ctx, &post.Post{Slug: "b-post", Title: "banana", Status: post.Published, PublishedOn: at(5)}, "u")

@@ -76,6 +76,70 @@ sha256_of() {
   fi
 }
 
+# installed_version BIN prints the SemVer tag BIN reports, or nothing. Only an
+# executable file is run, with no input and a time limit; any failure or
+# unrecognized output (old build, dev build, not a BurzBlog binary) is ignored.
+installed_version() {
+  [ -x "$1" ] || return 0
+  if have timeout; then
+    limit=timeout
+  elif have gtimeout; then
+    limit=gtimeout
+  else
+    return 0
+  fi
+  out=$($limit 5 "$1" --version </dev/null 2>/dev/null | head -n 1) || out=
+  for word in $out; do
+    case "$word" in
+      v[0-9]*.[0-9]*.[0-9]* | v[0-9]*.[0-9]*.[0-9]*[-+]*)
+        case "$word" in
+          *[!0-9A-Za-z.+-]*) ;;
+          *)
+            printf '%s\n' "$word"
+            return 0
+            ;;
+        esac
+        ;;
+    esac
+  done
+  return 0
+}
+
+# semver_cmp A B prints -1, 0 or 1 as A is lower than, equal to or higher than
+# B by SemVer precedence (build metadata ignored).
+semver_cmp() {
+  awk -v a="$1" -v b="$2" '
+    function isnum(s) { return s ~ /^[0-9]+$/ }
+    function cmp(x, y) { return x < y ? -1 : (x > y ? 1 : 0) }
+    function parse(v, o,   core, pre, i) {
+      sub(/^v/, "", v); sub(/\+.*/, "", v)
+      pre = ""
+      if (index(v, "-")) { pre = substr(v, index(v, "-") + 1); v = substr(v, 1, index(v, "-") - 1) }
+      split(v, core, ".")
+      for (i = 1; i <= 3; i++) o[i] = core[i] + 0
+      o["pre"] = pre
+    }
+    function prec(p, q,   x, y, nx, ny, i) {
+      if (p == q) return 0
+      if (p == "") return 1
+      if (q == "") return -1
+      nx = split(p, x, "."); ny = split(q, y, ".")
+      for (i = 1; i <= nx && i <= ny; i++) {
+        if (x[i] == y[i]) continue
+        if (isnum(x[i]) && isnum(y[i])) return cmp(x[i] + 0, y[i] + 0)
+        if (isnum(x[i])) return -1
+        if (isnum(y[i])) return 1
+        return cmp(x[i], y[i])
+      }
+      return cmp(nx, ny)
+    }
+    BEGIN {
+      parse(a, x); parse(b, y)
+      for (i = 1; i <= 3; i++) if (x[i] != y[i]) { print cmp(x[i], y[i]); exit }
+      print prec(x["pre"], y["pre"])
+    }'
+}
+
 main() {
   case "${1:-}" in
     -h | --help)
@@ -193,7 +257,16 @@ main() {
       say "BurzBlog $version is already installed at $dir/burzblog"
       return 0
     fi
-    say "Replacing the existing $dir/burzblog with $version. Pinning an older release downgrades this install."
+    have_version=$(installed_version "$dir/burzblog")
+    if [ -z "$have_version" ]; then
+      say "Replacing the existing $dir/burzblog with $version. Pinning an older release downgrades this install."
+    else
+      case $(semver_cmp "$have_version" "$version") in
+        -1) say "Upgrading BurzBlog $have_version to $version" ;;
+        1) say "Replacing BurzBlog $have_version with older $version" ;;
+        *) say "Reinstalling BurzBlog $version (the installed binary differs from the release)" ;;
+      esac
+    fi
   fi
 
   # Stage inside $dir so the final mv is a same-filesystem rename: the old

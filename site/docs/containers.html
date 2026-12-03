@@ -82,7 +82,7 @@ same single binary on a distroless base, under 20 MB.</p>
 curl -fsSLo .env https://raw.githubusercontent.com/weburz/burzblog/main/.env.example
 chmod 600 .env
 # Set BURZBLOG_ORIGIN in .env and set BURZBLOG_UID/GID to your id -u and id -g.
-mkdir -m 700 data
+mkdir -m 700 data                  # before the first `up`, as that user
 docker compose up -d
 docker compose logs burzblog       # open the &quot;/setup#token=...&quot; link it prints
 </code></pre>
@@ -91,6 +91,23 @@ minutes; <code>docker compose restart burzblog</code> prints a new one). Open it
 the first account in the browser; the address uses <code>BURZBLOG_ORIGIN</code>, so set
 that to the URL you will open. To create the account from a terminal instead,
 run <code>docker compose run --rm burzblog user add ada</code> before or after starting.</p>
+<p>The data directory must exist and be owned by <code>BURZBLOG_UID</code>:<code>BURZBLOG_GID</code>
+before the first <code>docker compose up</code>. If the path is missing, Docker Desktop
+(and some other setups) create it as <code>root:root</code> with mode 755, which the
+container user cannot write to, and <code>create_host_path: false</code> in the Compose
+files does not prevent that everywhere. Fix a root-owned directory with:</p>
+<pre><code class="language-sh">docker compose down
+sudo chown &quot;$(grep ^BURZBLOG_UID= .env | cut -d= -f2):$(grep ^BURZBLOG_GID= .env | cut -d= -f2)&quot; data
+sudo chmod 700 data
+docker compose up -d
+</code></pre>
+<p>If the container keeps restarting, or <code>docker compose ps</code> shows it as
+<code>Restarting</code>, run <code>docker compose logs burzblog</code>. A message such as <code>make /data writable by the service account (uid 1000)</code> means <code>BURZBLOG_UID</code> and
+<code>BURZBLOG_GID</code> do not match the owner of the data directory. The Compose files
+use <code>restart: unless-stopped</code> so the blog comes back after a host reboot;
+Docker cannot exclude exit codes from a restart policy, so a configuration
+error is retried (with pauses that grow to about a minute) until you fix the
+cause. Run <code>docker compose stop burzblog</code> to end the loop while you do.</p>
 <p>The container:</p>
 <ul>
 <li>runs as the numeric owner of <code>data/</code> with a read-only root filesystem, no
@@ -124,6 +141,11 @@ task image:publish                # the same, then push the four tags
 </code></pre>
 <p>The task refuses a dirty tree, a commit that is not exactly a <code>vX.Y.Z</code> tag and
 a version that already exists, and prints the pushed digest.</p>
+<p>Every published image carries a software bill of materials (SBOM) and a build
+provenance attestation, stored in the registry beside the image. Inspect them with
+<code>docker buildx imagetools inspect ghcr.io/weburz/burzblog:X.Y.Z --format '{{ json .SBOM }}'</code> (or <code>.Provenance</code>). GHCR lists them as extra
+<code>unknown/unknown</code> entries in the tag's manifest list; pulling the image on
+<code>amd64</code> or <code>arm64</code> is unaffected.</p>
 <h2 id="coolify">Coolify</h2>
 <p><a href="https://coolify.io">Coolify</a> is a self-hosted PaaS. Coolify's one-click
 service catalogue does not list BurzBlog yet, so deploy it as a custom

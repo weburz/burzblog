@@ -65,13 +65,14 @@ func TestSnapshotCreateVerifyRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
 	if p, err := st.GetPost(context.Background(), "hello"); err != nil || p.Body != "Kept safe." {
 		t.Errorf("restored post = %+v, %v", p, err)
 	}
 	if entry, err := st.LastAudit(context.Background(), "snapshot.restore"); err != nil || !strings.Contains(entry.Target, "by test") {
 		t.Errorf("restore audit = %+v, %v", entry, err)
 	}
+	// Windows cannot move aside a database that is still open.
+	st.Close()
 
 	// Again: the directory holds a blog now.
 	if _, errOut, code := e.run("", "snapshot", "restore", made.Path); code != ExitConflict || !strings.Contains(errOut, "--force") {
@@ -193,9 +194,6 @@ func TestSnapshotErrors(t *testing.T) {
 }
 
 func TestSnapshotRestoreRefusesWhileServing(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no flock on Windows")
-	}
 	e := snapshotEnv(t)
 	file := filepath.Join(t.TempDir(), "s.tar.gz")
 	e.must("", "snapshot", "create", file)
