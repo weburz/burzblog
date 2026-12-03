@@ -108,6 +108,10 @@ test("writing in the browser and the terminal never loses work", async ({
     "Rewritten in vim.",
   );
   await conflict.getByRole("button", { name: "Use theirs" }).click();
+  await page
+    .getByRole("dialog", { name: "Use their version?" })
+    .getByRole("button", { name: "Use theirs" })
+    .click();
   await expect(body).toHaveValue("# Hello\n\nRewritten in vim.\n");
   await expect(conflict).toHaveCount(0);
 

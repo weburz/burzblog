@@ -1296,6 +1296,29 @@ code {
 .diff-added {
   background: var(--bb-ok-soft);
 }
+.diff-fields {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.diff-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.diff-field dt {
+  flex: none;
+  min-width: 140px;
+  font-weight: 600;
+}
+.diff-field dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .quiet-block {
   padding: 16px 0;
   color: var(--bb-text-2);

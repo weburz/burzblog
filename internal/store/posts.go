@@ -537,6 +537,16 @@ func (s *Store) updatePost(ctx context.Context, slug string, version int64, by s
 		return nil, err
 	}
 	if post.SameContent(current, &next) {
+		// Saving content an autosave stored is the writer keeping it: mark it
+		// explicit, without a new version, so later autosaves do not fold it.
+		if !autosave {
+			if _, err := tx.ExecContext(ctx, "UPDATE posts SET autosaved = 0 WHERE id = ? AND autosaved = 1", current.ID); err != nil {
+				return nil, fmt.Errorf("keep explicit save: %w", err)
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, fmt.Errorf("commit update: %w", err)
+			}
+		}
 		return current, nil
 	}
 	if err := post.ValidateDates(&next, s.now()); err != nil {
@@ -888,10 +898,12 @@ type Revision struct {
 // Revisions lists a post's earlier versions, newest first, without bodies but
 // with word counts.
 // foldAutosave removes the revision the previous autosave left, when it is by
-// the same writer and was saved less than AutosaveWindow ago. That revision's
-// content was itself an autosave of the same session; the revision about to
-// be written (the current content) takes its place. A revision from an
-// explicit save, or one older than the window, is kept.
+// the same writer and each save in the run came less than AutosaveWindow after
+// the one before: the window runs from the last save, not from two saves
+// back. That revision's content was itself an autosave of the same session;
+// the revision about to be written (the current content) takes its place. A
+// revision from an explicit save, or from before a pause of the window, is
+// kept.
 func foldAutosave(ctx context.Context, tx *sql.Tx, current *post.Post, now time.Time) error {
 	var saved string
 	err := tx.QueryRowContext(ctx, `SELECT saved_at FROM revisions
@@ -903,7 +915,7 @@ func foldAutosave(ctx context.Context, tx *sql.Tx, current *post.Post, now time.
 	if err != nil {
 		return fmt.Errorf("fold autosave: %w", err)
 	}
-	if now.Sub(parseStamp(saved)) >= AutosaveWindow {
+	if current.UpdatedAt.Sub(parseStamp(saved)) >= AutosaveWindow || now.Sub(current.UpdatedAt) >= AutosaveWindow {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM revisions WHERE post_id = ? AND version = ?",
@@ -990,58 +1002,99 @@ func decodeTags(raw string) ([]string, error) {
 }
 
 // ForEachPost calls fn with every post in full, whatever its status, by
-// status and slug, one at a time so a large blog is never held in memory.
+// status and slug, a few at a time so a large blog is never held in memory.
+// Each post is read once, as it is when its turn comes: a post renamed or
+// moved to another status mid-stream is neither skipped nor repeated.
 func (s *Store) ForEachPost(ctx context.Context, fn func(*post.Post) error) error {
 	return s.forEach(ctx, "", fn)
 }
 
-// ForEachPublished calls fn with every published post in full, by slug, one
-// at a time.
+// ForEachPublished calls fn with every published post in full, by slug, a
+// few at a time. A post unpublished mid-stream is left out.
 func (s *Store) ForEachPublished(ctx context.Context, fn func(*post.Post) error) error {
-	return s.forEach(ctx, "status = 'published' AND ", fn)
+	return s.forEach(ctx, "status = 'published'", fn)
 }
 
-// forEachBatch is how many posts forEach reads per query.
-const forEachBatch = 100
+// forEachBatch is how many full posts forEach holds at once.
+const forEachBatch = 10
 
-// forEach reads posts in (status, slug) order in small batches and calls fn
-// between queries, so a slow reader of an export never holds one of the few
-// database connections while it downloads.
+// forEach fixes the list of post ids in (status, slug) order up front, then
+// reads the posts by id in small batches and calls fn between queries. Ids
+// never change, so paging by them survives renames; holding no transaction
+// or connection while fn runs means a slow reader of an export never blocks
+// writers or takes one of the few database connections. A post deleted or
+// no longer matching where when its batch is read is skipped.
 func (s *Store) forEach(ctx context.Context, where string, fn func(*post.Post) error) error {
-	var lastStatus, lastSlug string
-	for {
-		rows, err := s.db.QueryContext(ctx, "SELECT "+postColumns+" FROM posts WHERE "+where+
-			"(status, slug) > (?, ?) ORDER BY status, slug LIMIT ?", lastStatus, lastSlug, forEachBatch)
+	query := "SELECT id FROM posts"
+	filter := ""
+	if where != "" {
+		query += " WHERE " + where
+		filter = " AND " + where
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY status, slug")
+	if err != nil {
+		return fmt.Errorf("list posts: %w", err)
+	}
+	var ids []any
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("list posts: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("list posts: %w", err)
+	}
+	for len(ids) > 0 {
+		n := min(forEachBatch, len(ids))
+		batch, err := s.postsByID(ctx, ids[:n], filter)
 		if err != nil {
-			return fmt.Errorf("list posts: %w", err)
-		}
-		var batch []*post.Post
-		for rows.Next() {
-			p, err := scanPost(rows)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			batch = append(batch, p)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("list posts: %w", err)
-		}
-		if err := loadTags(ctx, s.db, batch...); err != nil {
 			return err
 		}
+		ids = ids[n:]
 		for _, p := range batch {
 			if err := fn(p); err != nil {
 				return err
 			}
 		}
-		if len(batch) < forEachBatch {
-			return nil
-		}
-		last := batch[len(batch)-1]
-		lastStatus, lastSlug = string(last.Status), last.Slug
 	}
+	return nil
+}
+
+// postsByID reads the posts with ids that also match filter (an " AND ..."
+// clause or empty), in the order of ids. Missing ones are left out.
+func (s *Store) postsByID(ctx context.Context, ids []any, filter string) ([]*post.Post, error) {
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+postColumns+" FROM posts WHERE id IN ("+marks+")"+filter, ids...)
+	if err != nil {
+		return nil, fmt.Errorf("list posts: %w", err)
+	}
+	found := make(map[int64]*post.Post, len(ids))
+	for rows.Next() {
+		p, err := scanPost(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		found[p.ID] = p
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list posts: %w", err)
+	}
+	batch := make([]*post.Post, 0, len(found))
+	for _, id := range ids {
+		if p, ok := found[id.(int64)]; ok {
+			batch = append(batch, p)
+		}
+	}
+	if err := loadTags(ctx, s.db, batch...); err != nil {
+		return nil, err
+	}
+	return batch, nil
 }
 
 // PublishedPosts returns every published post in full, by slug.

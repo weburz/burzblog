@@ -56,18 +56,14 @@ func (s *Server) StartScheduler(ctx context.Context) {
 // the server was down, then sleeps until the next one.
 func (s *Server) runScheduler(ctx context.Context) {
 	for {
-		wait := schedulerTick
 		published, next, err := s.publishDue(ctx)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
 			s.log.Error("scheduled publishing failed", "err", err)
-		} else if next != nil {
-			if d := next.Sub(s.store.Now()); d < wait {
-				wait = max(d, time.Second)
-			}
 		}
+		wait := schedulerWait(s.store.Now(), next)
 		if published > 0 {
 			s.log.Info("published scheduled posts", "count", published)
 		}
@@ -82,6 +78,20 @@ func (s *Server) runScheduler(ctx context.Context) {
 			t.Stop()
 		}
 	}
+}
+
+// schedulerWait is how long to sleep before looking at the schedule again: until
+// the next post is due, but never less than a second, so a post that keeps
+// failing cannot make the loop spin, and never more than schedulerTick. A failed
+// attempt does not change it: the other posts keep their times.
+func schedulerWait(now time.Time, next *time.Time) time.Duration {
+	wait := schedulerTick
+	if next != nil {
+		if d := next.Sub(now); d < wait {
+			wait = max(d, time.Second)
+		}
+	}
+	return wait
 }
 
 // emptyDraftAge is how long an untitled draft may sit untouched and empty

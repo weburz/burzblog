@@ -746,7 +746,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="burzblog-export.tar.gz"`)
 	w.Header().Set("X-BurzBlog-Posts", strconv.Itoa(counts.Published))
-	gz := gzip.NewWriter(w)
+	gz := gzip.NewWriter(streaming(w, streamWindow))
 	tw := tar.NewWriter(gz)
 	err = s.store.ForEachPublished(r.Context(), func(p *post.Post) error {
 		return addToTar(tw, p.Slug+".md", post.Encode(p), p.UpdatedAt)
@@ -813,7 +813,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="burzblog-backup-`+now.Format("2006-01-02")+`.tar.gz"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-BurzBlog-Posts", strconv.Itoa(posts))
-	gz := gzip.NewWriter(w)
+	gz := gzip.NewWriter(streaming(w, streamWindow))
 	tw := tar.NewWriter(gz)
 	err = addToTar(tw, "README.txt", backupReadme(now, s.cfg.Version, posts), now)
 	if err == nil {
