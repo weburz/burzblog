@@ -11,7 +11,7 @@ curl -fsSLo compose.yaml https://raw.githubusercontent.com/weburz/burzblog/main/
 curl -fsSLo .env https://raw.githubusercontent.com/weburz/burzblog/main/.env.example
 chmod 600 .env
 # Set BURZBLOG_ORIGIN in .env and set BURZBLOG_UID/GID to your id -u and id -g.
-mkdir -m 700 data
+mkdir -m 700 data                  # before the first `up`, as that user
 docker compose up -d
 docker compose logs burzblog       # open the "/setup#token=..." link it prints
 ```
@@ -21,6 +21,28 @@ minutes; `docker compose restart burzblog` prints a new one). Open it to create
 the first account in the browser; the address uses `BURZBLOG_ORIGIN`, so set
 that to the URL you will open. To create the account from a terminal instead,
 run `docker compose run --rm burzblog user add ada` before or after starting.
+
+The data directory must exist and be owned by `BURZBLOG_UID`:`BURZBLOG_GID`
+before the first `docker compose up`. If the path is missing, Docker Desktop
+(and some other setups) create it as `root:root` with mode 755, which the
+container user cannot write to, and `create_host_path: false` in the Compose
+files does not prevent that everywhere. Fix a root-owned directory with:
+
+```sh
+docker compose down
+sudo chown "$(grep ^BURZBLOG_UID= .env | cut -d= -f2):$(grep ^BURZBLOG_GID= .env | cut -d= -f2)" data
+sudo chmod 700 data
+docker compose up -d
+```
+
+If the container keeps restarting, or `docker compose ps` shows it as
+`Restarting`, run `docker compose logs burzblog`. A message such as `make
+/data writable by the service account (uid 1000)` means `BURZBLOG_UID` and
+`BURZBLOG_GID` do not match the owner of the data directory. The Compose files
+use `restart: unless-stopped` so the blog comes back after a host reboot;
+Docker cannot exclude exit codes from a restart policy, so a configuration
+error is retried (with pauses that grow to about a minute) until you fix the
+cause. Run `docker compose stop burzblog` to end the loop while you do.
 
 The container:
 
@@ -62,6 +84,13 @@ task image:publish                # the same, then push the four tags
 
 The task refuses a dirty tree, a commit that is not exactly a `vX.Y.Z` tag and
 a version that already exists, and prints the pushed digest.
+
+Every published image carries a software bill of materials (SBOM) and a build
+provenance attestation, stored in the registry beside the image. Inspect them with
+`docker buildx imagetools inspect ghcr.io/weburz/burzblog:X.Y.Z --format
+'{{ json .SBOM }}'` (or `.Provenance`). GHCR lists them as extra
+`unknown/unknown` entries in the tag's manifest list; pulling the image on
+`amd64` or `arm64` is unaffected.
 
 ## Coolify
 
