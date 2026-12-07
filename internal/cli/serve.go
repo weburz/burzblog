@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,6 +32,23 @@ func (a *App) dataDir(flag string) string {
 	// path may contain a colon, including the drive letter on Windows.
 	state, _, _ := strings.Cut(a.Getenv("STATE_DIRECTORY"), ":")
 	return firstOf(flag, a.Getenv("BURZBLOG_DATA"), state, "burzblog-data")
+}
+
+// openHostStore opens the database of a blog for the host's commands (user,
+// audit). A command that is not creating one refuses a missing database, and
+// even one that is (user add, which the container and first-run guides run
+// before the server) only creates it where --data, BURZBLOG_DATA or
+// STATE_DIRECTORY said to: a wrong default path must not leave an empty blog
+// behind.
+func (a *App) openHostStore(ctx context.Context, flag string, create bool) (*store.Store, error) {
+	dir := a.dataDir(flag)
+	if _, err := os.Stat(filepath.Join(dir, store.FileName)); errors.Is(err, fs.ErrNotExist) {
+		implicit := flag == "" && a.Getenv("BURZBLOG_DATA") == "" && a.Getenv("STATE_DIRECTORY") == ""
+		if !create || implicit {
+			return nil, fmt.Errorf("there is no BurzBlog database in %s; pass the data directory with --data or set BURZBLOG_DATA", dir)
+		}
+	}
+	return store.OpenShared(ctx, dir)
 }
 
 // maxUploadMBLimit caps --max-upload-mb: uploads are held in memory.
@@ -293,8 +311,8 @@ func (a *App) userCmd() *cobra.Command {
 	}
 	cmd.PersistentFlags().StringVar(&data, "data", "", "data directory (default $BURZBLOG_DATA, $STATE_DIRECTORY or ./burzblog-data)")
 
-	open := func() (*store.Store, error) {
-		return store.OpenShared(context.Background(), a.dataDir(data))
+	open := func(create bool) (*store.Store, error) {
+		return a.openHostStore(context.Background(), data, create)
 	}
 	newPassword := func(name string) (string, error) {
 		pw, err := a.secret("New password for " + name + ": ")
@@ -337,7 +355,7 @@ one. Later accounts are authors unless given --role admin.`,
 			if role != "" && !store.ValidRole(role) {
 				return usagef("the role must be %s or %s, not %q", store.RoleAuthor, store.RoleAdmin, role)
 			}
-			st, err := open()
+			st, err := open(true)
 			if err != nil {
 				return err
 			}
@@ -378,7 +396,7 @@ one. Later accounts are authors unless given --role admin.`,
 		Example: "  burzblog user passwd ada --data /var/lib/burzblog",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := open()
+			st, err := open(false)
 			if err != nil {
 				return err
 			}
@@ -413,7 +431,7 @@ Terminal logins (tokens) keep working.`,
 		Example: "  burzblog user 2fa-reset ada --data /var/lib/burzblog",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := open()
+			st, err := open(false)
 			if err != nil {
 				return err
 			}
@@ -448,7 +466,7 @@ manage the server.`,
 			if !store.ValidRole(args[1]) {
 				return usagef("the role must be %s or %s, not %q", store.RoleAdmin, store.RoleAuthor, args[1])
 			}
-			st, err := open()
+			st, err := open(false)
 			if err != nil {
 				return err
 			}
@@ -481,7 +499,7 @@ manage the server.`,
 		Short: "List accounts",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := open()
+			st, err := open(false)
 			if err != nil {
 				return err
 			}
