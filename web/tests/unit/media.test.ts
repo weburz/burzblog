@@ -5,6 +5,7 @@ import {
   isImage,
   markdownFor,
   sizeLabel,
+  pastedUploads,
   uploadable,
   usageLabel,
 } from "../../app/utils/media";
@@ -74,5 +75,22 @@ describe("usageLabel", () => {
     expect(usageLabel(item({ usedIn: 0 }))).toBe("Not used in any post");
     expect(usageLabel(item({ usedIn: 1 }))).toBe("Used in 1 post");
     expect(usageLabel(item({ usedIn: 4 }))).toBe("Used in 4 posts");
+  });
+});
+
+describe("pastedUploads", () => {
+  const png = new File(["x"], "image.png", { type: "image/png" });
+  it("uploads an image-only paste", () => {
+    expect(pastedUploads([png], "")).toEqual([png]);
+    expect(pastedUploads([png], "  \n ")).toEqual([png]);
+  });
+  it("leaves the text alone when the image is a picture of it", () => {
+    expect(pastedUploads([png], "A\tB\n1\t2")).toEqual([]);
+  });
+  it("uploads a copied file whose name came along as text", () => {
+    expect(pastedUploads([png], "image.png")).toEqual([png]);
+  });
+  it("skips empty files", () => {
+    expect(pastedUploads([new File([], "e.png")], "")).toEqual([]);
   });
 });

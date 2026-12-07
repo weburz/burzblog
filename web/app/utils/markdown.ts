@@ -8,25 +8,42 @@ export interface Edit {
 }
 
 // Wrap the selection in a marker ("**", "_", "`"), or unwrap it if it is
-// already wrapped. With no selection, insert the markers around the cursor.
+// already wrapped: the markers may sit just outside the selection or be part
+// of it. A selection that holds the marker elsewhere (two separate spans) is
+// wrapped, not unwrapped. With no selection, insert the markers around the
+// cursor.
 export const wrap = (
   source: string,
   start: number,
   end: number,
   marker: string,
 ): Edit => {
+  const selected = source.slice(start, end);
+  if (
+    selected.length >= marker.length * 2 &&
+    selected.startsWith(marker) &&
+    selected.endsWith(marker) &&
+    !selected.slice(marker.length, -marker.length).includes(marker)
+  )
+    return {
+      text:
+        source.slice(0, start) +
+        selected.slice(marker.length, -marker.length) +
+        source.slice(end),
+      start,
+      end: end - marker.length * 2,
+    };
   const before = source.slice(start - marker.length, start);
   const after = source.slice(end, end + marker.length);
-  if (before === marker && after === marker)
+  if (before === marker && after === marker && !selected.includes(marker))
     return {
       text:
         source.slice(0, start - marker.length) +
-        source.slice(start, end) +
+        selected +
         source.slice(end + marker.length),
       start: start - marker.length,
       end: end - marker.length,
     };
-  const selected = source.slice(start, end);
   return {
     text: source.slice(0, start) + marker + selected + marker + source.slice(end),
     start: start + marker.length,
@@ -39,8 +56,15 @@ const lineStart = (source: string, index: number) =>
 
 export const taskPrefix = "- [ ] ";
 
+const taskMarker = /^\s*[-*+] \[[ xX]\] /;
+const bulletMarker = /^\s*[-*+] (?!\[[ xX]\] )/;
+const numberMarker = /^\s*\d+\. /;
+const listMarker = /^(\s*)(?:[-*+] \[[ xX]\] |[-*+] |\d+\. )/;
+
 // Toggle a prefix ("## ", "- ", "> ", "1. ") on every line the selection
-// touches. Headings replace an existing heading level instead of stacking.
+// touches. Headings replace an existing heading level and list kinds replace
+// each other (bullet, numbered, task) instead of stacking; when every line
+// already has the marker it is removed.
 export const prefixLines = (
   source: string,
   start: number,
@@ -54,18 +78,30 @@ export const prefixLines = (
   const to = lineEnd === -1 ? source.length : lineEnd;
   const block = source.slice(from, to);
   const lines = block.split("\n");
-  const pattern = prefix.startsWith("#")
-    ? /^#{1,6} /
-    : prefix === "1. "
-      ? /^\d+\. /
+  const isList = prefix === "- " || prefix === "1. " || prefix === taskPrefix;
+  const has = (line: string) =>
+    prefix === "1. "
+      ? numberMarker.test(line)
       : prefix === taskPrefix
-        ? /^(?:[-*] (?:\[[ xX]\] )?|\d+\. )/
-        : new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
-  const allHave = lines.every((line) => line.startsWith(prefix));
+        ? taskMarker.test(line)
+        : prefix === "- "
+          ? bulletMarker.test(line)
+          : line.startsWith(prefix);
+  const allHave = lines.every(has);
   const next = lines.map((line, index) => {
+    if (isList) {
+      const indent = listMarker.exec(line)?.[1] ?? /^\s*/.exec(line)![0];
+      const bare = line.replace(listMarker, "");
+      if (allHave) return indent + bare;
+      return indent + (prefix === "1. " ? `${index + 1}. ` : prefix) + bare;
+    }
     if (allHave) return line.slice(prefix.length);
-    const bare = line.replace(pattern, "");
-    return (prefix === "1. " ? `${index + 1}. ` : prefix) + bare;
+    const bare = prefix.startsWith("#")
+      ? line.replace(/^#{1,6} /, "")
+      : line.startsWith(prefix)
+        ? line.slice(prefix.length)
+        : line;
+    return prefix + bare;
   });
   const replaced = next.join("\n");
   const text = source.slice(0, from) + replaced + source.slice(to);
