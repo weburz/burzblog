@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -36,5 +37,21 @@ func TestRewriteOrigin(t *testing.T) {
 	}
 	if out := e.must("", "rewrite-origin", old, next); !strings.Contains(out, "Updated 0 posts") {
 		t.Fatal(out)
+	}
+}
+
+func TestRewriteMediaURLMatchesEquivalentOrigins(t *testing.T) {
+	old, _ := url.Parse("https://old.example")
+	next, _ := url.Parse("https://new.example")
+	path := "/media/" + strings.Repeat("1", 32) + ".jpg"
+	for _, raw := range []string{"https://old.example" + path, "https://OLD.example:443" + path, "HTTPS://old.example" + path} {
+		if got := rewriteMediaURL(raw, old, next); got != "https://new.example"+path {
+			t.Errorf("rewriteMediaURL(%q) = %q", raw, got)
+		}
+	}
+	for _, raw := range []string{"https://old.example:8443" + path, "http://old.example" + path, "https://old.example.evil" + path} {
+		if got := rewriteMediaURL(raw, old, next); got != raw {
+			t.Errorf("rewriteMediaURL(%q) = %q, want unchanged", raw, got)
+		}
 	}
 }

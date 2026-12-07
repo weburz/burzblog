@@ -199,11 +199,14 @@ func TestTagLabels(t *testing.T) {
 	if labels, _ := s.TagLabels(ctx); labels["constitutional-law"] != "Constitutional Law, India" {
 		t.Errorf("a refused label changed the stored one: %v", labels)
 	}
-	if err := s.ClearTagLabel(ctx, "constitutional-law"); err != nil {
-		t.Fatal(err)
+	if cleared, err := s.ClearTagLabel(ctx, "constitutional-law"); err != nil || !cleared {
+		t.Fatalf("ClearTagLabel = %v, %v, want true", cleared, err)
 	}
-	if err := s.ClearTagLabel(ctx, "constitutional-law"); err != nil {
-		t.Errorf("clearing twice = %v, want nil", err)
+	if cleared, err := s.ClearTagLabel(ctx, "constitutional-law"); err != nil || cleared {
+		t.Errorf("clearing twice = %v, %v, want false, nil", cleared, err)
+	}
+	if _, err := s.ClearTagLabel(ctx, "never-used"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("clearing an unknown tag = %v, want ErrNotFound", err)
 	}
 	if labels, _ := s.TagLabels(ctx); len(labels) != 0 {
 		t.Errorf("labels after clear = %v", labels)

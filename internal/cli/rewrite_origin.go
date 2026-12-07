@@ -21,7 +21,12 @@ var bodyURL = regexp.MustCompile("(?i)https?://[^[:space:]<>()\\[\\]\"'`]+")
 func rewriteMediaURL(raw string, old, next *url.URL) string {
 	link := strings.TrimRight(raw, ".,;:!")
 	u, err := url.Parse(link)
-	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, old.Scheme) || !strings.EqualFold(u.Host, old.Host) {
+	if err != nil || u.User != nil {
+		return raw
+	}
+	// Compare origins the way the server does, so :443 or upper case in a
+	// stored link still matches.
+	if got, err := server.ParseOrigin(u.Scheme + "://" + u.Host); err != nil || got.Scheme != old.Scheme || got.Host != old.Host {
 		return raw
 	}
 	name, ok := strings.CutPrefix(u.EscapedPath(), "/media/")

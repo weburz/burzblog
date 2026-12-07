@@ -76,17 +76,26 @@ func (s *Server) setTagLabel(w http.ResponseWriter, r *http.Request) {
 }
 
 // clearTagLabel removes a tag's label so the derived one shows again. Clearing
-// a tag that has no label succeeds. Admins only.
+// a tag in use that has no label succeeds without an audit entry or a rebuild;
+// a tag no post uses and nothing labels is unknown (404), like for PUT. Admins
+// only.
 func (s *Server) clearTagLabel(w http.ResponseWriter, r *http.Request) {
 	tag, ok := labelledTagRoute(w, r)
 	if !ok {
 		return
 	}
-	if err := s.store.ClearTagLabel(r.Context(), tag); err != nil {
+	cleared, err := s.store.ClearTagLabel(r.Context(), tag)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, http.StatusNotFound, "not_found", "No post uses that tag and it has no label to clear.", "")
+		return
+	case err != nil:
 		s.internal(w, r, err)
 		return
 	}
-	s.record(r, "tag.label", tag+" (cleared)")
-	s.deploy.schedule()
+	if cleared {
+		s.record(r, "tag.label", tag+" (cleared)")
+		s.deploy.schedule()
+	}
 	reply(w, http.StatusOK, labelledTag{Tag: tag, Label: post.DefaultTagLabel(tag)})
 }

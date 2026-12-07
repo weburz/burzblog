@@ -156,7 +156,9 @@ code, so a stolen password alone cannot mint one.
 **Browser sessions.** A random 256-bit session id in an `HttpOnly`,
 `SameSite=Strict` cookie, `Secure` and `__Host-` prefixed over HTTPS. Only its
 SHA-256 digest is stored. Every change also needs the session's CSRF token in a
-header and an `Origin` header equal to the configured origin; sign-in requires
+header and an `Origin` header equal to the configured origin (scheme and host
+compared after lowercasing and dropping a default port, never by prefix or
+suffix); sign-in requires
 the origin too, so another site cannot sign a browser into a different account.
 Changing a password (in Settings or with `burzblog user passwd`) ends every other
 session and revokes the account's write tokens in the same transaction, so a

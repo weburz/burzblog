@@ -61,11 +61,35 @@ func (s *Store) SetTagLabel(ctx context.Context, tag, label, by string) (string,
 	return label, nil
 }
 
-// ClearTagLabel removes a tag's label, so it shows the derived one again. It
-// is not an error when the tag had none.
-func (s *Store) ClearTagLabel(ctx context.Context, tag string) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM tag_labels WHERE tag = ?", tag); err != nil {
-		return fmt.Errorf("clear tag label: %w", err)
+// ClearTagLabel removes a tag's label, so it shows the derived one again, and
+// reports whether there was a label to remove. A tag with no label is not an
+// error while a post uses it; a tag with neither a post nor a label is
+// ErrNotFound. A label kept after its last post left can still be cleared.
+func (s *Store) ClearTagLabel(ctx context.Context, tag string) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin clear tag label: %w", err)
 	}
-	return nil
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "DELETE FROM tag_labels WHERE tag = ?", tag)
+	if err != nil {
+		return false, fmt.Errorf("clear tag label: %w", err)
+	}
+	removed, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("clear tag label: %w", err)
+	}
+	if removed == 0 {
+		var used int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM post_tags WHERE tag = ?", tag).Scan(&used); err != nil {
+			return false, fmt.Errorf("check tag: %w", err)
+		}
+		if used == 0 {
+			return false, ErrNotFound
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit clear tag label: %w", err)
+	}
+	return removed > 0, nil
 }

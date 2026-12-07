@@ -594,6 +594,83 @@ func TestParseOrigin(t *testing.T) {
 	}
 }
 
+func TestParseOriginNormalizes(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Blog.Example.com":      "https://blog.example.com",
+		"HTTPS://blog.example.com:443":  "https://blog.example.com",
+		"http://Blog.Example.com:80/":   "http://blog.example.com",
+		"https://blog.example.com:8443": "https://blog.example.com:8443",
+		"http://blog.example.com:443":   "http://blog.example.com:443",
+		"http://[::1]:80":               "http://[::1]",
+	} {
+		u, err := ParseOrigin(raw)
+		if err != nil {
+			t.Errorf("ParseOrigin(%q) = %v", raw, err)
+			continue
+		}
+		if u.String() != want {
+			t.Errorf("ParseOrigin(%q) = %q, want %q", raw, u, want)
+		}
+	}
+	for _, bad := range []string{"https://x?a=b", "https://x/#top", "https://x/sub/", "https://x:/", "https://x:99999"} {
+		if _, err := ParseOrigin(bad); err == nil {
+			t.Errorf("ParseOrigin(%q) accepted", bad)
+		}
+	}
+}
+
+func TestSameOriginNormalizesBothSides(t *testing.T) {
+	for _, tc := range []struct {
+		configured, header string
+		want               bool
+	}{
+		{"https://Blog.Example.com:443", "https://blog.example.com", true},
+		{"https://blog.example.com", "https://BLOG.example.com:443", true},
+		{"http://blog.example.com:80", "http://blog.example.com", true},
+		{"https://blog.example.com", "https://blog.example.com/", false},
+		{"https://blog.example.com", "https://blog.example.com.evil.example", false},
+		{"https://blog.example.com", "https://evil.example", false},
+		{"https://blog.example.com", "http://blog.example.com", false},
+		{"https://blog.example.com", "https://blog.example.com:8443", false},
+		{"https://blog.example.com", "null", false},
+		{"https://blog.example.com", "", false},
+	} {
+		origin, err := ParseOrigin(tc.configured)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{origin: origin}
+		r := httptest.NewRequest("POST", "/api/login", nil)
+		if tc.header != "" {
+			r.Header.Set("Origin", tc.header)
+		}
+		if got := s.sameOrigin(r); got != tc.want {
+			t.Errorf("configured %q, Origin %q = %v, want %v", tc.configured, tc.header, got, tc.want)
+		}
+	}
+}
+
+// A JSON PUT replaces the post, so leaving publishedOn out clears it; sending
+// back the value that was read keeps it (documented in docs/api.md).
+func TestPutWithoutPublishedOnClearsIt(t *testing.T) {
+	h, _ := scheduleHarness(t, nil)
+	slug := h.draft("Dated")
+	_, out := h.do("GET", "/api/posts/"+slug, nil)
+	date := "2020-05-01T10:00:00Z"
+	resp, out := h.do("PUT", "/api/posts/"+slug, map[string]any{"version": out["version"], "title": "Dated", "publishedOn": date})
+	if resp.StatusCode != 200 || out["publishedOn"] != date {
+		t.Fatalf("save with publishedOn = %d %v", resp.StatusCode, out)
+	}
+	resp, out = h.do("PUT", "/api/posts/"+slug, map[string]any{"version": out["version"], "title": "Dated", "description": "x", "publishedOn": date})
+	if resp.StatusCode != 200 || out["publishedOn"] != date {
+		t.Errorf("save that sends publishedOn back = %d %v, want it kept", resp.StatusCode, out)
+	}
+	resp, out = h.do("PUT", "/api/posts/"+slug, map[string]any{"version": out["version"], "title": "Dated", "description": "y"})
+	if resp.StatusCode != 200 || out["publishedOn"] != nil {
+		t.Errorf("save without publishedOn = %d %v, want it cleared", resp.StatusCode, out)
+	}
+}
+
 func mustURL(raw string) *url.URL {
 	u, err := url.Parse(raw)
 	if err != nil {
