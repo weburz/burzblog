@@ -310,7 +310,9 @@ hashes and two-factor secrets. <strong>Encrypt it when it leaves the server</str
 passphrase of at least 12 characters in <code>BURZBLOG_SNAPSHOT_PASSPHRASE</code> or a
 file passed with <code>--passphrase-file</code> (or type one with <code>--encrypt</code>), and the
 snapshot is sealed with it and named <code>.tar.gz.enc</code> (see
-<a href="security.html#snapshots">security</a>). Encryption also proves on restore that
+<a href="security.html#snapshots">security</a>). A file you name yourself must end in <code>.enc</code>
+when it is encrypted, and <code>.enc</code> always means encrypted; verify and restore
+read the file's header, not its name. Encryption also proves on restore that
 nobody changed the file; a plain snapshot has checksums against damage, not
 against someone who can edit it. Keep the passphrase somewhere other than
 the server: without it nobody can restore the snapshot, including you.</p>

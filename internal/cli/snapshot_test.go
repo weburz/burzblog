@@ -93,6 +93,13 @@ func TestSnapshotEncrypted(t *testing.T) {
 		t.Fatalf("unexpected .enc file: %v", err)
 	}
 	e.vars["BURZBLOG_SNAPSHOT_PASSPHRASE"] = "a long passphrase here"
+	plainName := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if _, errOut, code := e.run("", "snapshot", "create", plainName); code != ExitUsage || !strings.Contains(errOut, ".enc") {
+		t.Errorf("encrypted file without .enc: %d %q", code, errOut)
+	}
+	if _, err := os.Stat(plainName); !os.IsNotExist(err) {
+		t.Fatalf("unexpected file under a plain name: %v", err)
+	}
 	var made snapshotLine
 	if err := json.Unmarshal([]byte(e.must("", "snapshot", "create", t.TempDir(), "--json")), &made); err != nil {
 		t.Fatal(err)
@@ -101,7 +108,21 @@ func TestSnapshotEncrypted(t *testing.T) {
 		t.Fatalf("create = %+v", made)
 	}
 
+	// Verify reads the header, not the name, so a renamed file still opens.
+	renamed := filepath.Join(t.TempDir(), "renamed.tar.gz")
+	if err := os.Rename(made.Path, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.must("", "snapshot", "verify", renamed); !strings.Contains(out, ", encrypted.") {
+		t.Errorf("verify renamed = %q", out)
+	}
 	delete(e.vars, "BURZBLOG_SNAPSHOT_PASSPHRASE")
+	if _, errOut, code := e.run("", "snapshot", "verify", renamed); code == 0 || !strings.Contains(errOut, "encrypted") {
+		t.Errorf("renamed, no passphrase: %d %q", code, errOut)
+	}
+	if err := os.Rename(renamed, made.Path); err != nil {
+		t.Fatal(err)
+	}
 	if _, errOut, code := e.run("", "snapshot", "verify", made.Path); code == 0 || !strings.Contains(errOut, "BURZBLOG_SNAPSHOT_PASSPHRASE") {
 		t.Errorf("no passphrase: %d %q", code, errOut)
 	}

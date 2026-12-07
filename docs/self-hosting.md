@@ -215,7 +215,9 @@ hashes and two-factor secrets. **Encrypt it when it leaves the server**: put a
 passphrase of at least 12 characters in `BURZBLOG_SNAPSHOT_PASSPHRASE` or a
 file passed with `--passphrase-file` (or type one with `--encrypt`), and the
 snapshot is sealed with it and named `.tar.gz.enc` (see
-[security](security.md#snapshots)). Encryption also proves on restore that
+[security](security.md#snapshots)). A file you name yourself must end in `.enc`
+when it is encrypted, and `.enc` always means encrypted; verify and restore
+read the file's header, not its name. Encryption also proves on restore that
 nobody changed the file; a plain snapshot has checksums against damage, not
 against someone who can edit it. Keep the passphrase somewhere other than
 the server: without it nobody can restore the snapshot, including you.
