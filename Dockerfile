@@ -4,7 +4,7 @@
 # primary deployment; see docs/self-hosting.md.
 
 # The browser panel. Node.js and pnpm exist only in this stage.
-FROM --platform=$BUILDPLATFORM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS web
+FROM --platform=$BUILDPLATFORM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /web
 RUN npm install --global --no-fund --no-audit pnpm@11.15.1
 COPY web/ ./
